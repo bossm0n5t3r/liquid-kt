@@ -1,0 +1,24 @@
+package com.m0n5t3r.liquid.internal
+
+import java.math.BigDecimal
+import java.math.BigInteger
+
+internal sealed interface Token
+
+internal data class TString(val value: String, val line: Int) : Token
+
+internal data class TInteger(val value: BigInteger, val line: Int) : Token
+
+internal data class TDecimal(val value: BigDecimal, val line: Int) : Token
+
+internal data class TBoolean(val value: Boolean, val line: Int) : Token
+
+internal data class TNil(val line: Int) : Token
+
+internal data class TIdentifier(val name: String, val line: Int) : Token
+
+internal data class TPipe(val line: Int) : Token
+
+internal data class TDot(val line: Int) : Token
+
+internal data class TEof(val line: Int) : Token
