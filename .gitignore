@@ -12,3 +12,7 @@ build
 
 # Ignore local SDKMAN configuration
 .sdkmanrc
+
+# Local Bundler settings and dependencies (kept outside Gradle clean outputs)
+.bundle
+/conformance/vendor/

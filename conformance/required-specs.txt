@@ -1,0 +1,24 @@
+# Exact upstream basics names. Expand this gate as engine support grows.
+empty_template
+literal_passthrough
+whitespace_preserved
+newlines_preserved
+object_string_literal
+object_with_text
+object_integer
+object_nil_outputs_nothing
+object_negative_integer
+object_float_literal
+object_negative_float
+object_true_literal
+object_false_literal
+object_whitespace_inside_braces
+object_variable_string
+object_variable_integer
+object_undefined_variable
+object_with_surrounding_text
+object_multiple_variables
+filter_upcase
+unknown_filter_strict_in_liquid_ruby
+property_access_on_nil_strict_in_liquid_ruby
+unknown_tag_strict_parse_error
