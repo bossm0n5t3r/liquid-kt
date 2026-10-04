@@ -17,7 +17,7 @@ LiquidSpec.configure do |config|
   config.render_error_modes = [:raise]
   # Capabilities outside this initial engine/transport target, not failed-spec exclusions.
   config.missing_features = [
-    :drops, :ruby_types, :ruby_drops, :drop_class_output,
+    :ruby_types, :ruby_drops, :drop_class_output,
     :self_environment_shadowing, :binary_data, :template_factory,
     :shopify_tags, :shopify_objects, :shopify_filters, :shopify_includes,
     :shopify_blank, :shopify_error_handling, :shopify_error_format,
