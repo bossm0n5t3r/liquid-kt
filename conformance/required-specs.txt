@@ -22,6 +22,10 @@ filter_upcase
 filter_downcase
 downcase_empty_string
 downcase_on_nil
+filter_capitalize
+capitalize_empty_string
+capitalize_on_nil
+chain_string_transforms
 unknown_filter_strict_in_liquid_ruby
 property_access_on_nil_strict_in_liquid_ruby
 unknown_tag_strict_parse_error

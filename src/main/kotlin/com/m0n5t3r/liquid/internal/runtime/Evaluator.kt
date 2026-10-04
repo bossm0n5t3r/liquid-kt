@@ -57,6 +57,10 @@ private fun evaluateFilter(expression: FilterExpression, context: RenderContext)
             val value = evaluate(expression.inner, context)
             BuiltinFilters.downcase(value, expression.line)
         }
+        "capitalize" -> {
+            val value = evaluate(expression.inner, context)
+            BuiltinFilters.capitalize(value, expression.line)
+        }
         "plus" -> {
             val argument =
                 expression.arguments.firstOrNull()
