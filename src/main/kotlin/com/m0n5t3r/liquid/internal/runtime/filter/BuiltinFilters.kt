@@ -10,6 +10,11 @@ internal object BuiltinFilters {
         return text.uppercase()
     }
 
+    fun downcase(value: Any?, line: Int): String {
+        val text = value as? String ?: buildString { appendValue(value, line) }
+        return text.lowercase()
+    }
+
     fun plus(left: Number, right: Number): Number =
         if (left is BigInteger && right is BigInteger) left + right
         else left.toBigDecimal() + right.toBigDecimal()

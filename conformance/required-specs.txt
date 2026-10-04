@@ -19,6 +19,9 @@ object_undefined_variable
 object_with_surrounding_text
 object_multiple_variables
 filter_upcase
+filter_downcase
+downcase_empty_string
+downcase_on_nil
 unknown_filter_strict_in_liquid_ruby
 property_access_on_nil_strict_in_liquid_ruby
 unknown_tag_strict_parse_error
