@@ -1,0 +1,62 @@
+package com.m0n5t3r.liquid.internal.syntax
+
+import java.math.BigDecimal
+import java.math.BigInteger
+
+internal sealed interface Node
+
+internal data class TextNode(val text: String) : Node
+
+internal data class OutputNode(val expression: ExpressionNode, val line: Int) : Node
+
+internal data class RootNode(val children: List<Node>)
+
+internal sealed interface ExpressionNode
+
+internal data class StringLiteral(val value: String) : ExpressionNode
+
+internal data class IntegerLiteral(val value: BigInteger) : ExpressionNode
+
+internal data class DecimalLiteral(val value: BigDecimal) : ExpressionNode
+
+internal data class BooleanLiteral(val value: Boolean) : ExpressionNode
+
+internal object NilLiteral : ExpressionNode
+
+internal data class Variable(
+    val name: String,
+    val path: List<ExpressionNode>,
+    val line: Int,
+) : ExpressionNode
+
+internal data class FilterExpression(
+    val inner: ExpressionNode,
+    val filter: String,
+    val arguments: List<ExpressionNode>,
+    val line: Int,
+) : ExpressionNode
+
+internal data class BinaryExpression(
+    val left: ExpressionNode,
+    val operator: String,
+    val right: ExpressionNode,
+) : ExpressionNode
+
+internal object EmptyLiteral : ExpressionNode
+
+internal object BlankLiteral : ExpressionNode
+
+internal data class IfNode(
+    val condition: ExpressionNode,
+    val children: List<Node>,
+    val elseChildren: List<Node>,
+    val line: Int,
+) : Node
+
+internal data class ForNode(
+    val variable: String,
+    val collection: ExpressionNode,
+    val children: List<Node>,
+    val elseChildren: List<Node>,
+    val line: Int,
+) : Node

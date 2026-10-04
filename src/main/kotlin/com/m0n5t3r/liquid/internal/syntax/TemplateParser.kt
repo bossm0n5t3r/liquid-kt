@@ -1,0 +1,161 @@
+package com.m0n5t3r.liquid.internal.syntax
+
+import com.m0n5t3r.liquid.LiquidParseException
+
+private val IF_BRANCH_TERMINATORS = setOf("else", "elsif", "endif")
+private val IF_END_TERMINATORS = setOf("endif")
+private val FOR_BRANCH_TERMINATORS = setOf("else", "endfor")
+private val FOR_END_TERMINATORS = setOf("endfor")
+
+internal fun parseTemplate(segments: List<Segment>): RootNode {
+    val parser = TemplateParser(segments)
+    return parser.parse()
+}
+
+private class TemplateParser(private val segments: List<Segment>) {
+    private var position = 0
+
+    fun parse(): RootNode {
+        val children = parseBlock(emptySet())
+        if (position < segments.size) {
+            val segment = segments[position]
+            if (segment is TagSegment) {
+                throw LiquidParseException("Unexpected '${segment.name}'", segment.line)
+            }
+            throw LiquidParseException("Unexpected segment", segment.line)
+        }
+        return RootNode(children)
+    }
+
+    private fun parseBlock(terminators: Set<String>): List<Node> {
+        val children = mutableListOf<Node>()
+        while (position < segments.size) {
+            val segment = segments[position]
+            when (segment) {
+                is TextSegment -> {
+                    children.add(TextNode(segment.text))
+                    position++
+                }
+                is OutputSegment -> {
+                    children.add(
+                        OutputNode(parseExpression(segment.expression, segment.line), segment.line)
+                    )
+                    position++
+                }
+                is TagSegment -> {
+                    if (segment.name in terminators) {
+                        return children
+                    }
+                    when (segment.name) {
+                        "if" -> children.add(parseIf())
+                        "for" -> children.add(parseFor())
+                        else ->
+                            throw LiquidParseException(
+                                "Unknown tag '${segment.name}'",
+                                segment.line,
+                            )
+                    }
+                }
+            }
+        }
+        return children
+    }
+
+    private fun parseIf(): IfNode {
+        val ifTag = segments[position] as TagSegment
+        val condition = parseTagExpression(ifTag)
+        position++
+        val thenChildren = parseBlock(IF_BRANCH_TERMINATORS)
+        if (position >= segments.size) {
+            throw LiquidParseException("Unclosed '${ifTag.name}'", ifTag.line)
+        }
+        val endTag = segments[position] as TagSegment
+        val elseChildren =
+            when (endTag.name) {
+                "elsif" -> listOf(parseIf())
+                "else" -> {
+                    position++
+                    val block = parseBlock(IF_END_TERMINATORS)
+                    if (position >= segments.size) {
+                        throw LiquidParseException("Unclosed '${ifTag.name}'", ifTag.line)
+                    }
+                    expectTerminator("endif")
+                    block
+                }
+                "endif" -> {
+                    position++
+                    emptyList()
+                }
+                else -> throw LiquidParseException("Unexpected '${endTag.name}'", endTag.line)
+            }
+        return IfNode(condition, thenChildren, elseChildren, ifTag.line)
+    }
+
+    private fun parseFor(): ForNode {
+        val forTag = segments[position] as TagSegment
+        val content = forTag.content
+        val nameEnd = content.indexOfFirst { it.isWhitespace() }
+        if (nameEnd < 0) {
+            throw LiquidParseException("Expected variable in 'for' tag", forTag.line)
+        }
+        val rest = content.substring(nameEnd + 1).trimStart()
+        if (rest.isEmpty()) {
+            throw LiquidParseException("Expected variable in 'for' tag", forTag.line)
+        }
+        val tokens = tokenizeExpression(rest, forTag.line)
+        val parser = ExpressionParser(tokens)
+        val variable = parser.consumeIdentifier()
+        if (!parser.matchIdentifier("in")) {
+            throw LiquidParseException("Expected 'in' in 'for' tag", forTag.line)
+        }
+        val collection = parser.parseExpression()
+        parser.expect(TEof(0))
+        position++
+        val children = parseBlock(FOR_BRANCH_TERMINATORS)
+        if (position >= segments.size) {
+            throw LiquidParseException("Unclosed 'for'", forTag.line)
+        }
+        val elseChildren =
+            when {
+                (segments[position] as TagSegment).name == "else" -> {
+                    position++
+                    val block = parseBlock(FOR_END_TERMINATORS)
+                    if (position >= segments.size) {
+                        throw LiquidParseException("Unclosed 'for'", forTag.line)
+                    }
+                    expectTerminator("endfor")
+                    block
+                }
+                (segments[position] as TagSegment).name == "endfor" -> {
+                    position++
+                    emptyList()
+                }
+                else -> throw LiquidParseException("Expected 'endfor'", forTag.line)
+            }
+        return ForNode(variable, collection, children, elseChildren, forTag.line)
+    }
+
+    private fun parseTagExpression(tag: TagSegment): ExpressionNode {
+        val content = tag.content
+        val nameEnd = content.indexOfFirst { it.isWhitespace() }
+        if (nameEnd < 0) {
+            throw LiquidParseException("Expected expression in '${tag.name}' tag", tag.line)
+        }
+        val rest = content.substring(nameEnd + 1).trimStart()
+        if (rest.isEmpty()) {
+            throw LiquidParseException("Expected expression in '${tag.name}' tag", tag.line)
+        }
+        return parseExpression(rest, tag.line)
+    }
+
+    private fun expectTerminator(name: String) {
+        if (position >= segments.size) {
+            throw LiquidParseException("Expected '$name'", segments.lastOrNull()?.line ?: 1)
+        }
+        val tag = segments[position] as TagSegment
+        if (tag.name != name) {
+            throw LiquidParseException("Expected '$name' but found '${tag.name}'", tag.line)
+        }
+        position++
+    }
+}

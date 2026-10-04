@@ -1,4 +1,4 @@
-package com.m0n5t3r.liquid.internal
+package com.m0n5t3r.liquid.internal.syntax
 
 import com.m0n5t3r.liquid.LiquidParseException
 
@@ -10,10 +10,21 @@ internal fun scanTemplate(source: String): List<Segment> {
     var textLine = 1
     while (position < source.length) {
         if (source.startsWith("{%", position)) {
+            if (textStart < position) {
+                segments.add(TextSegment(textLine, source.substring(textStart, position)))
+            }
             val end = source.indexOf("%}", position + 2)
             if (end < 0) throw LiquidParseException("Unclosed tag", line)
-            val tag = source.substring(position + 2, end).trim().substringBefore(' ')
-            throw LiquidParseException("Unknown tag '$tag'", line)
+            val rawContent = source.substring(position + 2, end)
+            val leadingNewlines = rawContent.takeWhile { it.isWhitespace() }.count { it == '\n' }
+            val content = rawContent.trim()
+            val name = content.takeWhile { !it.isWhitespace() }
+            segments.add(TagSegment(line + leadingNewlines, name, content))
+            line += rawContent.count { it == '\n' }
+            position = end + 2
+            textStart = position
+            textLine = line
+            continue
         }
         if (source.startsWith("{{", position)) {
             if (textStart < position) {
@@ -59,6 +70,38 @@ internal fun tokenizeExpression(expression: String, startLine: Int): List<Token>
             c == '.' -> {
                 tokens.add(TDot(line))
                 i++
+            }
+            c == '[' -> {
+                tokens.add(TOpenBracket(line))
+                i++
+            }
+            c == ']' -> {
+                tokens.add(TCloseBracket(line))
+                i++
+            }
+            c == ':' -> {
+                tokens.add(TColon(line))
+                i++
+            }
+            c == ',' -> {
+                tokens.add(TComma(line))
+                i++
+            }
+            c == '=' -> {
+                if (i + 1 < n && expression[i + 1] == '=') {
+                    tokens.add(TEqualEqual(line))
+                    i += 2
+                } else {
+                    throw LiquidParseException("Unexpected character '='", line)
+                }
+            }
+            c == '!' -> {
+                if (i + 1 < n && expression[i + 1] == '=') {
+                    tokens.add(TNotEqual(line))
+                    i += 2
+                } else {
+                    throw LiquidParseException("Unexpected character '!'", line)
+                }
             }
             c == '"' || c == '\'' -> {
                 val end = parseString(expression, i, tokens, line)
@@ -149,6 +192,8 @@ private fun parseIdentifier(
         "true" -> tokens.add(TBoolean(true, line))
         "false" -> tokens.add(TBoolean(false, line))
         "nil" -> tokens.add(TNil(line))
+        "empty" -> tokens.add(TEmpty(line))
+        "blank" -> tokens.add(TBlank(line))
         else -> tokens.add(TIdentifier(name, line))
     }
     return i

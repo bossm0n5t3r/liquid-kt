@@ -66,6 +66,19 @@ class LiquidTemplateTest {
     }
 
     @Test
+    fun `mixed access evaluates bracket variables from the render environment`() {
+        val template = LiquidTemplate.compile("{{ catalog[selection.name][position].title }}")
+        val environment =
+            mapOf(
+                "catalog" to
+                    mapOf("books" to listOf(mapOf("title" to "Ada"), mapOf("title" to "Grace"))),
+                "selection" to mapOf("name" to "books"),
+                "position" to 1,
+            )
+        assertEquals("Grace", template.render(environment))
+    }
+
+    @Test
     fun `path through non-map returns nil`() {
         val template = LiquidTemplate.compile("{{ user.age.foo }}")
         val env = mapOf("user" to mapOf("age" to 30))
@@ -194,6 +207,14 @@ class LiquidTemplateTest {
     @Test
     fun `decimal literals retain decimal type without insignificant zeros`() {
         assertEquals("2.0", LiquidTemplate.compile("{{ 2.00 }}").render())
+    }
+
+    @Test
+    fun `mixed integer and decimal values preserve precision in addition and equality`() {
+        val integer = "999999999999999999999999"
+        val template =
+            LiquidTemplate.compile("{{ $integer | plus: 0.5 }}|{{ $integer == $integer.0 }}")
+        assertEquals("$integer.5|true", template.render())
     }
 
     @Test

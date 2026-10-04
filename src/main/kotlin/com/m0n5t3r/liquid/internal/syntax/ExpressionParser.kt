@@ -1,35 +1,24 @@
-package com.m0n5t3r.liquid.internal
+package com.m0n5t3r.liquid.internal.syntax
 
 import com.m0n5t3r.liquid.LiquidParseException
 import kotlin.reflect.KClass
 
-internal fun parseTemplate(segments: List<Segment>): RootNode {
-    val children = segments.map { segment ->
-        when (segment) {
-            is TextSegment -> TextNode(segment.text)
-            is OutputSegment ->
-                OutputNode(parseExpression(segment.expression, segment.line), segment.line)
-        }
-    }
-    return RootNode(children)
-}
-
 internal fun parseExpression(expression: String, startLine: Int): ExpressionNode {
     val tokens = tokenizeExpression(expression, startLine)
-    val parser = Parser(tokens)
+    val parser = ExpressionParser(tokens)
     val node = parser.parseExpression()
     parser.expect(TEof(0))
     return node
 }
 
-private class Parser(private val tokens: List<Token>) {
+internal class ExpressionParser(private val tokens: List<Token>) {
     private var position = 0
 
     private fun current(): Token = tokens[position]
 
     private fun advance(): Token = tokens[position++]
 
-    private fun match(expected: KClass<out Token>): Boolean {
+    internal fun match(expected: KClass<out Token>): Boolean {
         if (current()::class == expected) {
             advance()
             return true
@@ -37,7 +26,16 @@ private class Parser(private val tokens: List<Token>) {
         return false
     }
 
-    fun expect(expected: Token): Token {
+    internal fun matchIdentifier(name: String): Boolean {
+        val token = current()
+        if (token is TIdentifier && token.name == name) {
+            advance()
+            return true
+        }
+        return false
+    }
+
+    internal fun expect(expected: Token): Token {
         val token = current()
         if (token::class != expected::class) {
             throw LiquidParseException(
@@ -48,12 +46,28 @@ private class Parser(private val tokens: List<Token>) {
         return advance()
     }
 
-    fun parseExpression(): ExpressionNode {
-        var node = parsePrimary()
+    internal fun parseExpression(): ExpressionNode {
+        var node = parseComparison()
         while (match(TPipe::class)) {
             val pipeLine = tokenLine(tokens[position - 1])
             val filterName = consumeIdentifier()
-            node = FilterExpression(node, filterName, pipeLine)
+            val arguments = mutableListOf<ExpressionNode>()
+            if (match(TColon::class)) {
+                arguments.add(parseComparison())
+                while (match(TComma::class)) {
+                    arguments.add(parseComparison())
+                }
+            }
+            node = FilterExpression(node, filterName, arguments, pipeLine)
+        }
+        return node
+    }
+
+    private fun parseComparison(): ExpressionNode {
+        var node = parsePrimary()
+        when {
+            match(TEqualEqual::class) -> node = BinaryExpression(node, "==", parsePrimary())
+            match(TNotEqual::class) -> node = BinaryExpression(node, "!=", parsePrimary())
         }
         return node
     }
@@ -80,6 +94,14 @@ private class Parser(private val tokens: List<Token>) {
                 advance()
                 NilLiteral
             }
+            is TEmpty -> {
+                advance()
+                EmptyLiteral
+            }
+            is TBlank -> {
+                advance()
+                BlankLiteral
+            }
             is TIdentifier -> parseVariable()
             else ->
                 throw LiquidParseException("Unexpected token ${tokenName(token)}", tokenLine(token))
@@ -87,16 +109,29 @@ private class Parser(private val tokens: List<Token>) {
     }
 
     private fun parseVariable(): Variable {
-        val path = mutableListOf<String>()
         val firstToken = current() as TIdentifier
-        path.add(consumeIdentifier())
-        while (match(TDot::class)) {
-            path.add(consumeIdentifier())
+        advance()
+        if (current() !is TDot && current() !is TOpenBracket) {
+            return Variable(firstToken.name, emptyList(), firstToken.line)
         }
-        return Variable(path, firstToken.line)
+        val path = mutableListOf<ExpressionNode>()
+        while (true) {
+            when {
+                match(TDot::class) -> {
+                    path.add(StringLiteral(consumeIdentifier()))
+                }
+                match(TOpenBracket::class) -> {
+                    val key = parseComparison()
+                    expect(TCloseBracket(0))
+                    path.add(key)
+                }
+                else -> break
+            }
+        }
+        return Variable(firstToken.name, path, firstToken.line)
     }
 
-    private fun consumeIdentifier(): String {
+    internal fun consumeIdentifier(): String {
         val token = current()
         if (token !is TIdentifier) {
             throw LiquidParseException(
@@ -116,9 +151,17 @@ private fun tokenName(token: Token): String {
         is TDecimal -> "decimal"
         is TBoolean -> "boolean"
         is TNil -> "nil"
+        is TEmpty -> "empty"
+        is TBlank -> "blank"
         is TIdentifier -> "identifier"
         is TPipe -> "'|'"
         is TDot -> "'.'"
+        is TOpenBracket -> "'['"
+        is TCloseBracket -> "']'"
+        is TColon -> "':'"
+        is TComma -> "','"
+        is TEqualEqual -> "'=='"
+        is TNotEqual -> "'!='"
         is TEof -> "end of expression"
     }
 }
@@ -130,9 +173,17 @@ private fun tokenLine(token: Token): Int {
         is TDecimal -> token.line
         is TBoolean -> token.line
         is TNil -> token.line
+        is TEmpty -> token.line
+        is TBlank -> token.line
         is TIdentifier -> token.line
         is TPipe -> token.line
         is TDot -> token.line
+        is TOpenBracket -> token.line
+        is TCloseBracket -> token.line
+        is TColon -> token.line
+        is TComma -> token.line
+        is TEqualEqual -> token.line
+        is TNotEqual -> token.line
         is TEof -> token.line
     }
 }

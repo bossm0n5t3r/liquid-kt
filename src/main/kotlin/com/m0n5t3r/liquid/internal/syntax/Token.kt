@@ -1,4 +1,4 @@
-package com.m0n5t3r.liquid.internal
+package com.m0n5t3r.liquid.internal.syntax
 
 import java.math.BigDecimal
 import java.math.BigInteger
@@ -20,5 +20,21 @@ internal data class TIdentifier(val name: String, val line: Int) : Token
 internal data class TPipe(val line: Int) : Token
 
 internal data class TDot(val line: Int) : Token
+
+internal data class TOpenBracket(val line: Int) : Token
+
+internal data class TCloseBracket(val line: Int) : Token
+
+internal data class TColon(val line: Int) : Token
+
+internal data class TComma(val line: Int) : Token
+
+internal data class TEqualEqual(val line: Int) : Token
+
+internal data class TNotEqual(val line: Int) : Token
+
+internal data class TEmpty(val line: Int) : Token
+
+internal data class TBlank(val line: Int) : Token
 
 internal data class TEof(val line: Int) : Token
