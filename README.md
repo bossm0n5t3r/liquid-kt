@@ -321,6 +321,12 @@ Gradle 스크립트 포맷 검사·적용 대상에는 루트와 `buildSrc`의 K
 
 `liquidSpec`의 코드와 JSON 의존성은 라이브러리 JAR과 단위 테스트 runtime에 포함되지 않습니다.
 
+### CI
+
+`.github/workflows/ci.yaml`은 push와 pull request에서 JDK 17·Ruby 4.0으로 기본 검증과 Liquid 호환성 검사를 실행합니다.
+액션은 최신 안정 major 참조를 사용합니다. Gradle 액션은 별도 상용 캐시 약관을 적용하지 않도록
+`cache-provider: basic`으로 오픈소스 캐시를 사용합니다.
+
 ## 주요 task
 
 | 명령                           | 역할                                                                |
