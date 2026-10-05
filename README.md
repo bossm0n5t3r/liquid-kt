@@ -1,0 +1,373 @@
+# liquid-kt
+
+[Shopify/liquid-spec](https://github.com/Shopify/liquid-spec)의 인수 테스트를 사용하는 Kotlin/JVM 기반 Liquid 구현체입니다.
+
+## liquid-spec 구현 현황
+
+`conformance/Gemfile.lock`에 고정된 liquid-spec revision `84bf25e0edbca5f7e530574788b0f875ab331f50`을 기준으로,
+모든 suite가 다루는 기능군과 등록된 capability를 정리합니다. 개별 spec 전체 목록이 아니라 구현·호환성 체크리스트입니다.
+기본 Liquid, Ruby 전용 동작, Shopify 확장, 선택적인 benchmark 기능은 서로 다른 목표이며 모두 Kotlin 엔진의 필수 요구사항인 것은 아닙니다.
+
+- ✅ 구현: 표에 적힌 기본 동작을 지원합니다. 관련 suite의 모든 경계 조건까지 통과했다는 뜻은 아닙니다.
+- 🟡 부분 구현: 일부 동작만 지원하거나 전체 호환성 계약이 남아 있습니다.
+- ❌ 미구현: 해당 동작을 지원하지 않습니다.
+- ⚪ 미검증: suite 전체 결과를 아직 확인하지 않았습니다. 미구현 판정과는 다릅니다.
+
+근거는
+upstream의 [구현 가이드](https://github.com/Shopify/liquid-spec/tree/84bf25e0edbca5f7e530574788b0f875ab331f50/docs/implementers),
+[specs](https://github.com/Shopify/liquid-spec/tree/84bf25e0edbca5f7e530574788b0f875ab331f50/specs),
+[capability 정의](https://github.com/Shopify/liquid-spec/blob/84bf25e0edbca5f7e530574788b0f875ab331f50/lib/liquid/spec/cli/features.rb)
+와
+현재 `src/main`, `src/liquidSpec` 구현입니다.
+
+### 현재 검증 범위
+
+아래 수치는 이 표를 갱신할 때 실행한 결과입니다. 이후 결과는 `build/reports/liquid-spec/`의 보고서를 확인합니다.
+
+| 검사               | 선택 범위                                               | Passed | Failed | Errors |
+|--------------------|---------------------------------------------------------|-------:|-------:|-------:|
+| `liquidSpecTest`   | `required-specs.txt`의 필수 검사                        |     65 |      0 |      0 |
+| `liquidSpecReport` | `basics`, `strict2`, `raise`, 현재 capability 제외 적용 |    291 |    249 |    353 |
+
+`full.json`이라는 이름은 모든 suite·mode·capability를 검사했다는 뜻이 아닙니다.
+Report task의 `BUILD SUCCESSFUL`도 호환성 전체 통과를 뜻하지 않습니다.
+
+### 출력·값·표현식
+
+| 기능                             | 상태 | 구현 범위 / 남은 계약                                                                        |
+|----------------------------------|:----:|----------------------------------------------------------------------------------------------|
+| 텍스트 출력                      |  ✅  | 빈 템플릿, literal text, 공백·개행 보존                                                      |
+| `{{ ... }}` 기본 출력            |  ✅  | 문자열, 정수·소수, 음수, boolean, nil, 큰 정수                                               |
+| 배열 출력                        |  ✅  | List·Array 원소를 재귀적으로 이어 출력                                                       |
+| Hash·Range 출력                  |  ❌  | Hash 문자열 표현 및 Range의 출력·반복 표현 구분                                              |
+| 변수·속성·인덱스 조회            |  ✅  | 환경 변수, dotted/bracket 조회, 동적 키, 중첩 조회, 음수 배열 인덱스                         |
+| 특수 조회 문법                   |  🟡  | 기본 identifier 조회만 지원; bare bracket 루트 조회, 예약어·hyphen 이름 등 문법 호환성 필요  |
+| `.size`, 배열 `.first`·`.last`   |  ✅  | String·List·Array·Map 크기, List·Array 첫/마지막 원소. 동명의 필터와는 별개                  |
+| 타입별 특수 속성                 |  🟡  | Hash `first`·`last`, 숫자·Range 등의 reference 특수 조회 동작은 미지원                       |
+| Truthiness                       |  ✅  | `false`·nil만 falsy; 0·빈 문자열·빈 배열은 truthy                                            |
+| `==`, `!=`, `empty`, `blank`     |  🟡  | 기본 값·숫자·빈 컨테이너 비교 구현; host 객체와 전용 blank 계약까지 전체 호환성은 미완료     |
+| `<`, `<=`, `>`, `>=`, `contains` |  ❌  | 관계 비교와 문자열·배열 포함 여부                                                            |
+| `and`, `or`                      |  ❌  | Liquid의 논리 체인 평가 순서와 단락 평가                                                     |
+| `(start..end)`                   |  ❌  | literal·동적 범위, 음수·빈 범위, 반복 시의 동작                                              |
+| 필터 체인                        |  ✅  | 구현된 필터를 순서대로 적용; `downcase` → `capitalize` 포함                                  |
+| 필터 인자·타입 변환              |  🟡  | 기본 positional 인자와 숫자 변환 구현; named 인자, arity, 타입별 coercion·nil 경계 조건 필요 |
+| 공백 제어                        |  ❌  | `{%-`, `-%}`, `{{-`, `-}}`의 인접 공백 제거                                                  |
+
+### 태그·제어 흐름
+
+| 태그 / 기능                 | 상태 | 구현 범위 / 남은 계약                                                                |
+|-----------------------------|:----:|--------------------------------------------------------------------------------------|
+| `if`·`elsif`·`else`·`endif` |  ✅  | 기본 분기와 중첩 블록; 논리·관계 연산 확장은 위 표현식 표 참고                       |
+| `for`·`else`·`endfor`       |  ✅  | List·Array·Map·Iterable·표준 SequenceDrop 반복, 빈 컬렉션의 else                     |
+| `forloop`                   |  ✅  | `index`, `index0`, `rindex`, `rindex0`, `first`, `last`, `length`, `parentloop`      |
+| `for` 옵션                  |  ❌  | `limit`, `offset`, `offset: continue`, `reversed`, 범위 반복과 옵션 적용 후 metadata |
+| `assign`                    |  ❌  | 값·필터 결과 대입, 덮어쓰기, scope별 유지·가시성                                     |
+| `capture`·`endcapture`      |  ❌  | 출력 캡처, 변수 저장, 캡처 결과와 scope·자원 제한                                    |
+| `unless`·`endunless`        |  ❌  | 역조건 분기                                                                          |
+| `case`·`when`·`endcase`     |  ❌  | 값 비교, 다중 후보, else                                                             |
+| `break`                     |  ❌  | 가장 안쪽 반복 중단 및 중첩 블록·partial 경계의 전파                                 |
+| `continue`                  |  ❌  | 반복 건너뛰기 및 중첩 블록·partial 경계의 전파                                       |
+| `cycle`                     |  ❌  | named·unnamed 그룹과 호출별 카운터 상태                                              |
+| `increment`                 |  ❌  | 일반 assign 변수와 구분되는 카운터                                                   |
+| `decrement`                 |  ❌  | 감소 카운터                                                                          |
+| `tablerow`·`endtablerow`    |  ❌  | `cols`·`limit`·`offset`, HTML 행·셀 출력, `tablerowloop`, interrupt 처리             |
+| `raw`·`endraw`              |  ❌  | 내부 Liquid 소스를 해석하지 않고 출력                                                |
+| `comment`·`endcomment`      |  ❌  | 블록 주석과 delimiter·오류 처리                                                      |
+| Inline comment `#`          |  ❌  | inline 주석 문법과 `liquid` 블록 안의 주석                                           |
+| `doc`·`enddoc`              |  ❌  | 문서 블록 무출력, delimiter 및 중첩·미종료 오류                                      |
+| `echo`                      |  ❌  | 태그 안의 표현식 출력                                                                |
+| `liquid`                    |  ❌  | 줄 단위 태그 프로그램과 중첩 제어 흐름                                               |
+| `include`                   |  ❌  | 공유 scope, 인자·`with`·`for`·alias, 동적 이름, 상태·interrupt 공유                  |
+| `render`                    |  ❌  | 격리 scope, 인자·`with`·`for`·alias, 반복 metadata, 상태·interrupt 격리              |
+
+### 필터
+
+아래는 고정된 upstream spec에서 다루는 필터를 기능군별로 묶은 목록입니다.
+알 수 없는 필터가 입력을 그대로 반환해 우연히 통과하는 경우는 해당 필터의 구현으로 표시하지 않습니다.
+
+| 필터 / 기능군                                                                        | 상태 | 구현 범위 / 남은 계약                                                                         |
+|--------------------------------------------------------------------------------------|:----:|-----------------------------------------------------------------------------------------------|
+| `upcase`                                                                             |  ✅  | 문자열 대문자 변환과 기본 값의 문자열화                                                       |
+| `downcase`                                                                           |  ✅  | 문자열 소문자 변환, 빈 문자열·nil                                                             |
+| `capitalize`                                                                         |  ✅  | 전체 소문자화 후 첫 글자 titlecase, 빈 문자열·nil                                             |
+| `plus`                                                                               |  ✅  | 정수·소수 덧셈, 큰 정수, 기본 문자열 숫자 변환                                                |
+| `size`                                                                               |  ❌  | 문자열·배열·Hash·nil 등 타입별 크기 필터                                                      |
+| `default`                                                                            |  ❌  | nil·false·빈 값 대체, `allow_false` named 인자                                                |
+| `minus`, `times`, `divided_by`, `modulo`, `abs`                                      |  ❌  | 산술, 정수/소수 결과 구분, 0 나눗셈·음수·coercion                                             |
+| `ceil`, `floor`, `round`, `at_least`, `at_most`                                      |  ❌  | 반올림·정밀도·상하한                                                                          |
+| `strip`, `lstrip`, `rstrip`, `squish`                                                |  ❌  | 앞뒤 공백 제거 및 연속 공백 정규화                                                            |
+| `strip_newlines`, `newline_to_br`, `strip_html`                                      |  ❌  | 개행·HTML 변환 및 제거                                                                        |
+| `append`, `prepend`                                                                  |  ❌  | 문자열 연결과 타입 변환                                                                       |
+| `replace`, `replace_first`, `replace_last`                                           |  ❌  | 전체·첫·마지막 문자열 치환                                                                    |
+| `remove`, `remove_first`, `remove_last`                                              |  ❌  | 전체·첫·마지막 문자열 제거                                                                    |
+| `slice`, `split`, `truncate`, `truncatewords`                                        |  ❌  | 부분 문자열·배열, 분할, 문자·단어 단위 잘라내기와 경계 조건                                   |
+| `escape`, `escape_once`, `h`                                                         |  ❌  | HTML escaping, 중복 escape 방지, alias                                                        |
+| `url_encode`, `url_decode`                                                           |  ❌  | URL 문자열 인코딩·디코딩                                                                      |
+| `join`, `first`, `last`, `reverse`                                                   |  ❌  | 배열 결합·원소 선택·역순                                                                      |
+| `sort`, `sort_natural`, `uniq`                                                       |  ❌  | 기본·속성·자연 정렬, 중복 제거                                                                |
+| `map`, `where`, `reject`, `find`, `find_index`, `has`                                |  ❌  | 속성 투영·조건 선택·검색·존재 판정                                                            |
+| `compact`, `concat`, `sum`                                                           |  ❌  | nil 제거·속성 선택, 배열 연결·합계                                                            |
+| 배열 필터 입력 정규화                                                                |  ❌  | 중첩 배열의 재귀 평탄화, Hash는 단일 원소, nil은 빈 sequence; 일반 for 반복과 구분            |
+| `date`                                                                               |  ❌  | timestamp·날짜 문자열·포맷·시간대, `now`·`today`, 고정 `current_time`                         |
+| `base64_encode`, `base64_decode`, `base64_url_safe_encode`, `base64_url_safe_decode` |  ❌  | Base64 변환. binary/non-UTF8 데이터 transport는 별도 capability                               |
+| 미등록 필터 처리                                                                     |  ✅  | 입력 유지, 사용하지 않는 인자 미평가; `eval`·`send`·private `to_number`를 실행하지 않음       |
+| 필터별 오류·coercion 전체 계약                                                       |  🟡  | 인자 개수·named 인자, nil·Hash·Drop·혼합 타입, Unicode·수치 경계 조건의 reference 호환성 필요 |
+| Shopify 필터                                                                         |  ❌  | `json`, `asset_url`, `image_url` 등은 아래 확장 capability와 분리하여 관리                    |
+
+`flatten`은 spec의 체인에 등장하지만 reference의 공개 필터가 아닙니다.
+해당 중첩 배열 검사는 배열 필터의 입력 정규화만으로 기대값을 만족하므로, 별도 built-in 필터 구현 대상으로 분류하지 않습니다.
+
+Shopify 필터의 세부 범위는 다음과 같습니다. 기록에 등장하는 host 커스텀 필터는 표준 built-in 필터로 취급하지 않습니다.
+
+| Shopify 필터군   | 상태 | 대상                                                                                    |
+|------------------|:----:|-----------------------------------------------------------------------------------------|
+| 금액             |  ❌  | `money`, `money_with_currency`                                                          |
+| 중량             |  ❌  | `weight_with_unit`                                                                      |
+| 이미지 URL       |  ❌  | `product_img_url`, `img_url`, `image_url`                                               |
+| Asset URL        |  ❌  | `asset_url`                                                                             |
+| HTML helper      |  ❌  | `script_tag`, `stylesheet_tag`                                                          |
+| 문자열 helper    |  ❌  | `handle`, `pluralize`                                                                   |
+| 직렬화·번역      |  ❌  | `json`, `t`                                                                             |
+| Pagination       |  ❌  | `default_pagination`과 `paginate` 객체                                                  |
+| 기록용 host 필터 |  ❌  | `read_current_tags`, `read_template`, `fakey`, `raisy`, `modify_case` 등 fixture별 동작 |
+
+### 실행 컨텍스트·Drop·bridge
+
+| 기능                             | 상태 | 구현 범위 / 남은 계약                                                                                    |
+|----------------------------------|:----:|----------------------------------------------------------------------------------------------------------|
+| 환경과 반복 scope                |  ✅  | render 환경 조회, 반복 변수·`forloop`의 push/pop, 바깥 변수 복원                                         |
+| 전체 scope 모델                  |  🟡  | assign/capture의 유지, static environments, include 공유·render 격리, registers 상태 관리 필요           |
+| 템플릿 filesystem                |  ❌  | bridge의 nonempty `filesystem`, partial 조회·이름·경로·없는 템플릿 오류                                  |
+| Partial 재귀                     |  ❌  | 중첩 include/render, 재귀 깊이 제한과 오류 전파                                                          |
+| 자원 제한                        |  ❌  | render/assign/output 제한, partial 간 누적 score, range iteration accounting                             |
+| 공개 `LiquidDrop`                |  ✅  | 명시적인 속성 공개, `toLiquid`, `toLiquidValue`, `toLiquidString`, Iterable 반복                         |
+| 표준 테스트 Drop 10종            |  ✅  | Boolean·Number·String·Method·Index·Sequence·Nil·Opaque·Error·NestedDrop; 필수 gate에 35개 Drop 검사      |
+| Host 소유 Drop callback          |  ❌  | `_rpc_drop`, `drop_get`, `drop_call`, `drop_iterate`; 표준 `_instantiate` Drop 지원과 별개               |
+| JSON-RPC 기본 bridge             |  ✅  | initialize·compile·render·quit, template ID 저장, JSON 값 변환, 표준 Drop 생성                           |
+| Bridge 옵션 전체 지원            |  🟡  | 현재 `strict2`·raise만 허용; filesystem·limits는 거부, `current_time`은 검증만 하고 렌더에 반영하지 않음 |
+| 오류 처리                        |  🟡  | 기본 parse/render 오류와 행 정보; 타입·메시지·partial 위치·회복·mode별 경계 조건은 미완료                |
+| 안전한 속성 노출                 |  ✅  | 임의 메서드 reflection 호출 없이 공개 Drop 조회와 미등록 필터 passthrough                                |
+| 전체 security·adversarial 호환성 |  🟡  | 경로·재귀·문법 경계·Ruby security Drop 등 더 넓은 검사 범위 필요                                         |
+| Compiled artifact dump/load      |  ❌  | 선택적인 benchmark hook; 일반 conformance 검사의 필수 언어 기능은 아님                                   |
+
+### Capability·파서 모드·전용 확장
+
+upstream에 등록된 capability 전체입니다. `missing_features`는 작업 목록이 아니라 검사 제외 선언입니다.
+파서 mode와 inline errors의 제외는 `adapter.rb`의 `error_modes`·`render_error_modes` 설정에서도 자동으로 파생됩니다.
+상태와 검사 선택은 다릅니다. 부분 구현이라도 아직 지원을 선언하지 않은 capability의 검사는 제외될 수 있습니다.
+
+| Capability                   | 범위                     | 상태 | 구현 범위 / 남은 계약                                                                      |
+|------------------------------|--------------------------|:----:|--------------------------------------------------------------------------------------------|
+| `core`                       | 기본 Liquid              |  🟡  | 전체 태그·필터·Drop·inline errors를 포함하는 계약                                          |
+| `strict2_parsing`            | 기본 parser              |  🟡  | 선택 가능한 현재 mode; 전체 문법·parser-error 계약과 후행 comma/colon 호환성은 미완료      |
+| `strict_parsing`             | historical strict parser |  ❌  | `strict2`와 구분되는 `strict` mode                                                         |
+| `lax_parsing`                | 선택적인 legacy parser   |  ❌  | lax 문법 허용·복구 및 legacy 호환성                                                        |
+| `inline_errors`              | 기본 렌더 오류 처리      |  ❌  | `strict_errors: false`, inline 오류 출력·수집·주변 출력 보존; 현재는 raise만 선택          |
+| `drops`                      | 표준 테스트 Drop         |  ✅  | 표준 10종의 기본 계약 지원; host 소유 callback transport는 별도 bridge 항목 참고           |
+| `randomness`                 | 검사 데이터 생성         |  ✅  | runner가 생성한 값을 입력으로 수용; 엔진에 RNG 기능을 요구하는 항목이 아님                 |
+| `ruby_types`                 | Ruby 전용 transport·값   |  ❌  | Symbol·Range·비문자열 Hash 키 등 `_ruby_type` 및 Ruby 출력 계약                            |
+| `ruby_drops`                 | Ruby 전용 테스트 객체    |  ❌  | TestDrop·ToSDrop·IntegerDrop·ValueDrop·CountingDrop 등; 표준 Drop과 구분                   |
+| `drop_class_output`          | Ruby 전용 출력           |  ❌  | Ruby Drop 클래스 이름을 기대하는 출력                                                      |
+| `template_factory`           | Ruby 전용 partial 조회   |  ❌  | 사용자 정의 template factory; 현재 JSON-RPC 계약에서 미지원                                |
+| `binary_data`                | 비표준 JSON transport    |  ❌  | binary/non-UTF8 입력·출력과 별도 인코딩                                                    |
+| `self_environment_shadowing` | 선택적 lookup 호환성     |  ❌  | 환경의 `self`와 synthetic SelfDrop fallback의 조회 우선순위                                |
+| `strict2_blank_body_errors`  | 선택적 strict2 확장      |  ❌  | 빈 블록에서도 inline 오류를 표면화하는 별도 계약                                           |
+| `shopify_tags`               | Shopify theme            |  ❌  | `schema`, `style`, `section`, `paginate`, `form` 등 확장 태그                              |
+| `shopify_objects`            | Shopify theme            |  ❌  | section·block·product 등 host 객체와 content_for_header·paginate metadata                  |
+| `shopify_filters`            | Shopify theme·recordings |  ❌  | asset/image URL, `json`, `t`, money·weight·HTML helper·pagination·host 커스텀 필터 fixture |
+| `shopify_includes`           | Shopify partial          |  ❌  | Shopify 특유의 include/render 조회·실행 동작                                               |
+| `shopify_blank`              | Shopify 값 semantics     |  🟡  | 기본 blank 비교는 구현; Shopify 전용 계약은 검사 제외 상태                                 |
+| `shopify_string_access`      | Shopify 속성 조회        |  ❌  | 문자열 `.first`·`.last` 문자 조회                                                          |
+| `shopify_error_handling`     | Shopify production       |  ❌  | 전용 오류 복구·처리                                                                        |
+| `shopify_error_format`       | Shopify production       |  ❌  | 전용 오류 메시지 형식                                                                      |
+| `shopify_resource_limits`    | 선택적 score 제한        |  ❌  | render score 및 partial 간 누적 제한; 일반 재귀 깊이 제한과는 별개                         |
+| `range_resource_limits`      | 선택적 range 회계        |  ❌  | range 반복의 item별 자원 소비 accounting                                                   |
+
+Ruby 전용·Shopify 전용·선택적 확장을 미지원으로 표시한 것은 모두 기본 Kotlin Liquid의 필수 구현이라는 뜻이 아닙니다.
+목표 capability를 구현·검증한 뒤 해당 제외를 해제합니다. 기본 `include`·`render`·`blank` 지원과 Shopify 전용 capability도 구분합니다.
+
+### Suite별 범위
+
+기능 구현 상태와 suite 전체 검증 상태를 구분합니다. `all`은 default suite만 선택하며 capability 제외도 유지합니다.
+`parser_errors`와 benchmark suite는 별도 선택해야 합니다.
+
+| Suite                           | Default | 주요 범위                                                     | 현재 검증 상태                                         |
+|---------------------------------|:-------:|---------------------------------------------------------------|--------------------------------------------------------|
+| `basics`                        |   예    | 기본 문법·필터·Drop·scope·partial·오류·제한                   | 🟡 현재 선택 범위에 실패·오류가 있음; 필수 gate만 통과 |
+| `liquid_ruby`                   |   예    | reference 구현의 세부 동작; Ruby 전용 조건은 개별 spec에 지정 | ⚪ suite 전체 미검증                                   |
+| `liquid_ruby_lax`               |   예    | lax 문법·legacy 동작                                          | ⚪ `lax_parsing` 미지원으로 suite 제외                 |
+| `parser_errors`                 | 아니오  | `strict2`의 잘못된 문법·오류 메시지·행 위치                   | ⚪ 별도 suite 전체 미검증                              |
+| `shopify_production_recordings` |   예    | production 기록과 inline errors                               | ⚪ `inline_errors` 미지원으로 suite 제외               |
+| `shopify_theme_dawn`            |   예    | Dawn theme 통합                                               | ⚪ Shopify tags·objects·filters 미지원으로 suite 제외  |
+| `partials`                      | 아니오  | partial-heavy cold artifact/load benchmark matrix             | ⚪ benchmark suite 미검증                              |
+| `benchmarks`                    | 아니오  | storefront·theme·dynamic partial·liquid 프로그램 성능         | ⚪ benchmark suite 미검증                              |
+
+### 기능 추가 시 갱신 순서
+
+1. 실패·오류 spec의 입력·기대값·hint를 확인하고 일반적인 동작 규칙을 구현합니다.
+2. 관련 suite의 보고서를 재생성합니다. 기존 검사가 놓치는 경계 조건은 직접 실행하거나 동작 회귀 테스트로 확인합니다.
+3. 현재 gate의 `basics`에서 통과한 관련 대표 spec을 `conformance/required-specs.txt`에 추가합니다.
+   다른 suite를 필수화할 때는 현재 `basics`로 고정된 gate의 suite 선택도 확장해야 합니다.
+4. `check liquidSpecTest`로 회귀를 확인합니다. 새 capability·mode를 지원하면 `conformance/adapter.rb`의 제외·mode 선언도 갱신합니다.
+5. 이 표의 상태·검증 수치와 지원 설명을 갱신합니다. 표의 ✅나 통과 숫자만으로 전체 계약의 완료를 판단하지 않습니다.
+
+## 패키지 구조
+
+공개 API인 `LiquidTemplate.kt`, `LiquidException.kt`, `LiquidDrop.kt`는 `com.m0n5t3r.liquid` 루트에 유지합니다.
+구현은 다음 책임에 따라 분리합니다.
+
+| 패키지                    | 파일                                                                       | 책임                                          |
+|---------------------------|----------------------------------------------------------------------------|-----------------------------------------------|
+| `internal.syntax`         | `Ast`, `Segment`, `Token`, `Scanner`, `TemplateParser`, `ExpressionParser` | Liquid 소스를 스캔·파싱해 AST 생성            |
+| `internal.runtime`        | `Renderer`, `Evaluator`, `RenderContext`, `Lookup`, `ValueSemantics`       | AST 실행, 환경·스코프 관리, 값 조회·비교·출력 |
+| `internal.runtime.filter` | `BuiltinFilters`                                                           | built-in filter 구현                          |
+| `internal.runtime.drop`   | `DropConversion`, `ForLoopDrop`                                            | Drop 변환과 반복 메타데이터 semantics         |
+
+`TemplateParser`는 템플릿 블록을, `ExpressionParser`는 표현식을 파싱합니다.
+`Renderer`는 노드를 순회하고, `Evaluator`는 표현식 평가와 필터 호출을 담당합니다.
+`Lookup`은 속성·인덱스 조회를, `ValueSemantics`는 truthiness·비교·숫자 변환·출력을 처리합니다.
+`DropConversion`은 조회용 변환과 최종 값 변환을 구분합니다. 공개 `LiquidDrop` 자체는 내부 패키지로 옮기지 않습니다.
+필터는 runtime의 값 변환·출력 semantics를 사용하므로 `runtime.filter`에 둡니다.
+숫자 필터와 비교는 `BigInteger`·`BigDecimal`을 사용해 큰 정수와 소수를 함께 처리할 때 정밀도를 유지합니다.
+
+변수 AST는 루트 이름인 `name: String`과 이후 접근 경로인 `path: List<ExpressionNode>`를 분리합니다.
+빈 `path`는 단순 변수 접근을 의미하며, runtime은 경로의 첫 원소나 그 타입에 의존하지 않고 `name`에서 조회를 시작합니다.
+
+### liquid-spec bridge
+
+호환성 검사용 bridge는 `src/liquidSpec` 안에서 다음 책임으로 분리하며, 배포 라이브러리에 포함하지 않습니다.
+
+| 파일                   | 책임                                                                   |
+|------------------------|------------------------------------------------------------------------|
+| `LiquidSpecServer.kt`  | 표준 입출력 루프, 응답 출력, notification 무응답·종료 처리             |
+| `JsonRpc.kt`           | JSON·JSON-RPC 요청 검증, 요청 전달, 오류 코드와 응답 생성              |
+| `LiquidSpecSession.kt` | 템플릿 ID·저장소, initialize·compile·render, 파라미터 검증과 오류 매핑 |
+| `LiquidSpecValues.kt`  | JSON 값의 재귀 변환, `_instantiate` 해석, 파라미터 값 조회             |
+| `StandardDrops.kt`     | upstream 검사가 사용하는 표준 Drop 구현                                |
+
+서버가 유지하는 하나의 session에서 템플릿을 저장하고 조회합니다. 실행 진입점은 `LiquidSpecServerKt`로 유지합니다.
+
+### 구조 유지 원칙
+
+- `syntax`는 문법과 AST 생성만 담당하며, 렌더링 환경이나 Drop에 의존하지 않습니다.
+- `runtime`은 AST 실행과 값 사용을 담당합니다. 노드 순회, 표현식 평가, 조회, 값 semantics의 책임을 구분합니다.
+- 새 built-in filter의 연산은 `internal.runtime.filter`에 구현합니다. `Evaluator`는 입력·인자 평가와 호출을 담당하며, 필터 구현은 AST나 `RenderContext`에
+  의존하지
+  않습니다.
+- Drop 변환과 runtime 내부 Drop은 `internal.runtime.drop`에 둡니다. 사용자가 구현하는 공개 계약인 `LiquidDrop`은 루트에 유지합니다.
+- `StandardDrops` 같은 호환성 검사용 객체는 `liquidSpec`에만 둡니다. 테스트 Drop 이름이나 `_instantiate` 처리는 spec bridge의 책임이며, runtime에 넣지
+  않습니다.
+- 현재 책임 경계를 유지하면서 기능을 확장합니다. 추가 추상화나 세분화는 구체적인 필요가 생겼을 때 도입합니다.
+
+## Drop 사용
+
+`LiquidDrop`은 템플릿에 공개할 속성을 명시하는 객체입니다. 임의 메서드를 reflection으로 호출하지 않습니다.
+
+```kotlin
+import com.m0n5t3r.liquid.LiquidDrop
+import com.m0n5t3r.liquid.LiquidTemplate
+
+class ProductDrop(private val price: Int) : LiquidDrop {
+    override fun get(key: Any?): Any? = when (key) {
+        "title" -> "Keyboard"
+        "price" -> price
+        "discounted" -> ProductDrop(price / 2)
+        else -> null
+    }
+}
+
+val output = LiquidTemplate.compile(
+    "{{ product.title }}: {{ product.discounted.price | plus: 1 }}"
+).render(mapOf("product" to ProductDrop(100)))
+// Keyboard: 51
+```
+
+- `get(key)`: 속성·bracket 조회. 정수 bracket literal은 `BigInteger`, 문자열은 `String`, 동적 키는 환경 값의 타입을 유지합니다.
+- `toLiquid()`: 조회와 값 사용 전에 객체를 변환합니다. 기본값은 객체 자신이며, `null`을 반환하면 nil처럼 처리합니다.
+- `toLiquidValue()`: 출력·필터·조건에서 사용할 값을 제공합니다. 속성 탐색 중에는 호출하지 않으므로 자기 자신이나 새 Drop을 반환하는 중첩 조회가 가능합니다.
+- `toLiquidString()`: 값 변환 후에도 Drop인 경우의 출력입니다. 기본값은 빈 문자열이며, 이런 Drop은 truthy입니다.
+- `Iterable`을 함께 구현하면 `for`에서 반복할 수 있습니다. 반복 변수와 `forloop`는 블록 안에서만 유효합니다.
+
+Drop 값의 truthiness는 Liquid 규칙을 따릅니다. `false`와 `null`만 falsy이고, `0`과 빈 문자열은 truthy입니다.
+지원 구문은 dotted/bracket 조회, `if`/`elsif`/`else`, `for`/`else`, `==`/`!=`, `empty`/`blank` 비교와 `upcase`/`downcase`/
+`capitalize`/`plus` 필터입니다.
+이 목록은 Liquid 전체 문법을 지원한다는 의미가 아닙니다.
+
+호환성 bridge는 `_instantiate` marker를 Kotlin 표준 테스트 Drop으로 변환합니다.
+`BooleanDrop`, `NumberDrop`, `StringDrop`, `MethodDrop`, `IndexDrop`, `SequenceDrop`, `NilDrop`, `OpaqueDrop`,
+`ErrorDrop`, `NestedDrop`을 구현합니다.
+테스트용 구현은 `liquidSpec` source set에만 있고, 라이브러리에 포함되지 않습니다.
+Ruby 전용 Drop과 host 객체의 RPC callback 지원은 이 범위에 포함되지 않습니다.
+
+## Gradle 구성
+
+Gradle 명령은 프로젝트의 wrapper인 `./gradlew`로 실행합니다. Java toolchain은 JDK 17을 사용합니다.
+
+| 파일                                              | 역할                                                                       |
+|---------------------------------------------------|----------------------------------------------------------------------------|
+| `build.gradle.kts`                                | Kotlin/JVM, `java-library`, ktfmt 플러그인 적용 및 기본 빌드·테스트 설정   |
+| `gradle/libs.versions.toml`                       | 플러그인·라이브러리 버전과 Java toolchain 버전 관리                        |
+| `buildSrc/build.gradle.kts`                       | `kotlin-dsl`을 사용하는 빌드 로직 모듈 설정                                |
+| `buildSrc/src/main/kotlin/liquid-spec.gradle.kts` | `liquid-spec` convention plugin: 호환성 검사 source set, 의존성, task 정의 |
+
+루트 빌드는 `id("liquid-spec")`으로 convention plugin을 적용합니다.
+Gradle 스크립트 포맷 검사·적용 대상에는 루트와 `buildSrc`의 Kotlin DSL 파일이 포함됩니다.
+
+### Source set
+
+- `main`: 라이브러리 구현
+- `test`: JUnit Platform으로 실행하는 Kotlin 단위 테스트
+- `liquidSpec`: upstream 호환성 검사용 JVM bridge. `main`의 출력을 참조하며, JSON 의존성은 이 source set에만 추가됩니다.
+
+`liquidSpec`의 코드와 JSON 의존성은 라이브러리 JAR과 단위 테스트 runtime에 포함되지 않습니다.
+
+## 주요 task
+
+| 명령                           | 역할                                                                |
+|--------------------------------|---------------------------------------------------------------------|
+| `./gradlew build`              | 라이브러리 빌드 및 기본 검증(`check`)                               |
+| `./gradlew test`               | Kotlin 단위 테스트                                                  |
+| `./gradlew check`              | 포맷 검사 및 Kotlin 단위 테스트. Ruby 불필요                        |
+| `./gradlew ktfmtCheck`         | Kotlin 소스 포맷 검사                                               |
+| `./gradlew ktfmtFormat`        | Kotlin 소스 포맷 적용                                               |
+| `./gradlew ktfmtCheckScripts`  | Gradle Kotlin DSL 파일 포맷 검사                                    |
+| `./gradlew ktfmtFormatScripts` | Gradle Kotlin DSL 파일 포맷 적용                                    |
+| `./gradlew clean`              | `build/` 디렉터리 삭제                                              |
+| `./gradlew liquidSpecInstall`  | 로컬 Bundler 저장 경로 설정 및 lockfile에 고정된 runner 의존성 설치 |
+| `./gradlew liquidSpecTest`     | `conformance/required-specs.txt`의 필수 upstream 검사(Drop 포함)    |
+| `./gradlew liquidSpecReport`   | 기본 `basics` suite의 호환성 보고서 생성                            |
+
+`check`와 `liquidSpecTest`는 독립적입니다. 기본 검증에는 Ruby가 필요하지 않습니다.
+호환성 검사에는 Ruby 4.0과 Bundler가 필요하며, Bundler 버전은 `conformance/Gemfile.lock`에 명시되어 있습니다.
+`liquidSpecInstall`은 검증 task의 의존 작업이 아니므로 최초 호환성 검사 전에 직접 실행해야 합니다.
+설치 작업은 `PATH`에서 Ruby와 Bundler를 찾을 수 있어야 합니다.
+설치된 의존성은 `conformance/vendor/bundle`에 저장되며, `clean`으로 삭제되지 않습니다.
+
+`liquidSpecTest`는 `conformance/required-specs.txt`에 지정한 모든 필수 검사를 실행하며, 실패하거나 누락된 검사가 있으면 실패합니다.
+새 기능의 호환성을 필수 검사에 추가할 때는 이 목록에 spec 이름을 추가합니다. 기능별 Gradle task를 만들 필요는 없습니다.
+`liquidSpecReport`는 호환성 실패 자체로는 실패하지 않지만, runner 비정상 종료나 잘못된 보고서 등 실행 오류는 실패로 처리합니다.
+
+### 실행 예시
+
+```sh
+# 기본 검증
+./gradlew check
+
+# 최초 호환성 검사 전 의존성 설치
+./gradlew liquidSpecInstall
+
+# 기본 검증과 필수 호환성 검사를 함께 실행
+./gradlew check liquidSpecTest
+
+# basics suite의 호환성 보고서 생성
+./gradlew liquidSpecReport
+
+# default suite 전체의 보고서 생성 (제외한 capability는 계속 제외)
+./gradlew liquidSpecReport -PliquidSpecSuite=all
+
+# 별도 선택이 필요한 strict2 parser-error suite
+./gradlew liquidSpecReport -PliquidSpecSuite=parser_errors
+```
+
+호환성 보고서는 `build/reports/liquid-spec/required.json`과 `full.json`에 저장됩니다.
+Kotlin 단위 테스트 보고서는 `build/reports/tests/test/`에 저장됩니다.
