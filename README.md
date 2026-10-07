@@ -26,8 +26,9 @@ upstream의 [구현 가이드](https://github.com/Shopify/liquid-spec/tree/84bf2
 
 | 검사               | 선택 범위                                               | Passed | Failed | Errors |
 |--------------------|---------------------------------------------------------|-------:|-------:|-------:|
-| `liquidSpecTest`   | `required-specs.txt`의 필수 검사                        |     65 |      0 |      0 |
-| `liquidSpecReport` | `basics`, `strict2`, `raise`, 현재 capability 제외 적용 |    291 |    249 |    353 |
+| `test`             | Kotlin 단위·회귀 테스트                                 |    120 |      0 |      0 |
+| `liquidSpecTest`   | `required-specs.txt`의 필수 검사                        |     72 |      0 |      0 |
+| `liquidSpecReport` | `basics`, `strict2`, `raise`, 현재 capability 제외 적용 |    305 |    266 |    322 |
 
 `full.json`이라는 이름은 모든 suite·mode·capability를 검사했다는 뜻이 아닙니다.
 Report task의 `BUILD SUCCESSFUL`도 호환성 전체 통과를 뜻하지 않습니다.
@@ -39,7 +40,7 @@ Report task의 `BUILD SUCCESSFUL`도 호환성 전체 통과를 뜻하지 않습
 | 텍스트 출력                      |  ✅  | 빈 템플릿, literal text, 공백·개행 보존                                                      |
 | `{{ ... }}` 기본 출력            |  ✅  | 문자열, 정수·소수, 음수, boolean, nil, 큰 정수                                               |
 | 배열 출력                        |  ✅  | List·Array 원소를 재귀적으로 이어 출력                                                       |
-| Hash·Range 출력                  |  ❌  | Hash 문자열 표현 및 Range의 출력·반복 표현 구분                                              |
+| Hash·Range 출력                  |  ✅  | Map의 Ruby Hash 형태 문자열화, 중첩 값 표현, Range 문자열 출력과 반복 구분                   |
 | 변수·속성·인덱스 조회            |  ✅  | 환경 변수, dotted/bracket 조회, 동적 키, 중첩 조회, 음수 배열 인덱스                         |
 | 특수 조회 문법                   |  🟡  | 기본 identifier 조회만 지원; bare bracket 루트 조회, 예약어·hyphen 이름 등 문법 호환성 필요  |
 | `.size`, 배열 `.first`·`.last`   |  ✅  | String·List·Array·Map 크기, List·Array 첫/마지막 원소. 동명의 필터와는 별개                  |
@@ -48,37 +49,70 @@ Report task의 `BUILD SUCCESSFUL`도 호환성 전체 통과를 뜻하지 않습
 | `==`, `!=`, `empty`, `blank`     |  🟡  | 기본 값·숫자·빈 컨테이너 비교 구현; host 객체와 전용 blank 계약까지 전체 호환성은 미완료     |
 | `<`, `<=`, `>`, `>=`, `contains` |  ❌  | 관계 비교와 문자열·배열 포함 여부                                                            |
 | `and`, `or`                      |  ❌  | Liquid의 논리 체인 평가 순서와 단락 평가                                                     |
-| `(start..end)`                   |  ❌  | literal·동적 범위, 음수·빈 범위, 반복 시의 동작                                              |
+| `(start..end)`                   |  ✅  | literal·동적 경계, 음수·빈 범위, 양 끝을 포함하는 지연 반복                                  |
 | 필터 체인                        |  ✅  | 구현된 필터를 순서대로 적용; `downcase` → `capitalize` 포함                                  |
 | 필터 인자·타입 변환              |  🟡  | 기본 positional 인자와 숫자 변환 구현; named 인자, arity, 타입별 coercion·nil 경계 조건 필요 |
 | 공백 제어                        |  ❌  | `{%-`, `-%}`, `{{-`, `-}}`의 인접 공백 제거                                                  |
 
+Hash는 Map의 순서를 유지해 `{"key"=>"value", "items"=>[1, nil]}` 형태로 출력합니다.
+Hash 안의 배열은 대괄호·구분자를 유지하며, 직접 출력하는 List·Array는 기존처럼 원소를 이어 붙입니다.
+문자열의 따옴표·역슬래시·제어 문자 escaping은 Hash 문자열 표현용이며 HTML escaping이 아닙니다.
+C1 제어 문자, 줄·문단 구분자, 미할당 문자와 noncharacter는 BMP에서 `\uXXXX`, 보조 평면에서 `\u{...}` 형태로 escape합니다.
+문자 할당 여부는 실행 JDK의 Unicode DB에 의존하지 않고 Unicode 17 전체 할당 범위 테이블로 판정합니다.
+Unicode 17의 emoji·문자를 보존하며, format 문자와 private-use 문자는 그대로 출력합니다.
+짝이 없는 UTF-16 surrogate는 `\uXXXX`로 escape하고, 정상 surrogate pair는 하나의 코드 포인트로 처리합니다.
+Map inspection은 Map·List·Array의 identity와 현재 재귀 경로를 추적해 순환 참조만 `{...}`·`[...]`로 표시합니다.
+같은 객체를 다른 경로에서 다시 참조하는 공유 구조는 생략하지 않습니다.
+
+Hash 형태의 문법을 사용하되, 내부 값은 Kotlin host-value 정책을 따릅니다.
+일반 Map은 entry 구조를 출력하며, custom Map의 `toString()` override를 호출하지 않습니다.
+사용자 정의 출력이 필요하면 명시적인 `LiquidDrop` 변환·출력 계약을 사용합니다.
+Drop은 `toLiquid()`·`toLiquidValue()` 변환 후에도 Drop이면 `toLiquidString()` 결과를 따옴표로 감쌉니다.
+이는 Ruby의 `Drop#inspect` 클래스명 출력과 다릅니다. List·Map을 함께 구현한 Drop도 출력에서는 이 계약을 우선하며, `for` 반복은 유지합니다.
+`BigDecimal`은 엔진의 일반 소수 carrier이며 Ruby `BigDecimal` 객체를 재현하지 않습니다.
+직접 출력과 Hash 내부 모두 정밀도를 유지한 평문 소수 표현을 사용하고, 끝의 0을 정규화하되 정수 형태에는 `.0`을 붙입니다.
+예를 들어 `BigDecimal("1.50")`은 `1.5`, `BigDecimal("123")`은 `123.0`으로 출력하며 Ruby `BigDecimal#inspect`의 지수 표현을 사용하지 않습니다.
+
+`{{ (1..3) }}`은 `1..3`을 출력하고, `{% for i in (1..3) %}{{ i }}{% endfor %}`는 `123`을 출력합니다.
+`{{ (3..1) }}`은 `3..1`을 출력하지만 같은 범위의 반복은 비어 있어 `else` 분기를 실행합니다.
+두 경계가 모두 정적 literal일 때만 소수 경계를 0 방향으로 절삭합니다. 한쪽이라도 동적이면 소수 literal·동적 소수 경계는 render 오류입니다.
+일반 문자열은 정수 접두사를 읽지만, `toLiquid()` 변환 후 남은 Drop은 `toLiquidValue()`를 호출하지 않고
+`toLiquidString()` 전체를 엄격하게 정수 변환합니다. 이때 부호·주변 공백·진법 접두사·유효한 underscore 구분자를 허용합니다.
+`nil`·`empty`·`blank` 경계는 0입니다.
+boolean literal은 일반 표현식에서 지원하지만 Range 경계 문법에서는 허용하지 않습니다.
+
+Range 경계는 `BigInteger`를 사용합니다. `Int.MAX_VALUE` 이하 길이의 loop counter는 기존 Int 경로를 유지하고, 더 큰 Range의 counter·metadata만
+`BigInteger`를 사용합니다.
+출력 시 범위를 펼치지 않고 반복 시 원소를 지연 생성하지만, 반복 횟수·출력 크기·중첩 깊이의 자원 제한은 제공하지 않습니다.
+Map inspection에 진입하지 않는 순환 List·Array의 직접 출력도 보호 범위가 아닙니다.
+지연 Range와 순환 마커는 sandbox를 보장하지 않습니다. 신뢰 가능한 템플릿·입력을 전제로 사용하며, 비신뢰 입력의 자원 격리·사전 제한은 호출자의 책임입니다.
+
 ### 태그·제어 흐름
 
-| 태그 / 기능                 | 상태 | 구현 범위 / 남은 계약                                                                |
-|-----------------------------|:----:|--------------------------------------------------------------------------------------|
-| `if`·`elsif`·`else`·`endif` |  ✅  | 기본 분기와 중첩 블록; 논리·관계 연산 확장은 위 표현식 표 참고                       |
-| `for`·`else`·`endfor`       |  ✅  | List·Array·Map·Iterable·표준 SequenceDrop 반복, 빈 컬렉션의 else                     |
-| `forloop`                   |  ✅  | `index`, `index0`, `rindex`, `rindex0`, `first`, `last`, `length`, `parentloop`      |
-| `for` 옵션                  |  ❌  | `limit`, `offset`, `offset: continue`, `reversed`, 범위 반복과 옵션 적용 후 metadata |
-| `assign`                    |  ❌  | 값·필터 결과 대입, 덮어쓰기, scope별 유지·가시성                                     |
-| `capture`·`endcapture`      |  ❌  | 출력 캡처, 변수 저장, 캡처 결과와 scope·자원 제한                                    |
-| `unless`·`endunless`        |  ❌  | 역조건 분기                                                                          |
-| `case`·`when`·`endcase`     |  ❌  | 값 비교, 다중 후보, else                                                             |
-| `break`                     |  ❌  | 가장 안쪽 반복 중단 및 중첩 블록·partial 경계의 전파                                 |
-| `continue`                  |  ❌  | 반복 건너뛰기 및 중첩 블록·partial 경계의 전파                                       |
-| `cycle`                     |  ❌  | named·unnamed 그룹과 호출별 카운터 상태                                              |
-| `increment`                 |  ❌  | 일반 assign 변수와 구분되는 카운터                                                   |
-| `decrement`                 |  ❌  | 감소 카운터                                                                          |
-| `tablerow`·`endtablerow`    |  ❌  | `cols`·`limit`·`offset`, HTML 행·셀 출력, `tablerowloop`, interrupt 처리             |
-| `raw`·`endraw`              |  ❌  | 내부 Liquid 소스를 해석하지 않고 출력                                                |
-| `comment`·`endcomment`      |  ❌  | 블록 주석과 delimiter·오류 처리                                                      |
-| Inline comment `#`          |  ❌  | inline 주석 문법과 `liquid` 블록 안의 주석                                           |
-| `doc`·`enddoc`              |  ❌  | 문서 블록 무출력, delimiter 및 중첩·미종료 오류                                      |
-| `echo`                      |  ❌  | 태그 안의 표현식 출력                                                                |
-| `liquid`                    |  ❌  | 줄 단위 태그 프로그램과 중첩 제어 흐름                                               |
-| `include`                   |  ❌  | 공유 scope, 인자·`with`·`for`·alias, 동적 이름, 상태·interrupt 공유                  |
-| `render`                    |  ❌  | 격리 scope, 인자·`with`·`for`·alias, 반복 metadata, 상태·interrupt 격리              |
+| 태그 / 기능                 | 상태 | 구현 범위 / 남은 계약                                                           |
+|-----------------------------|:----:|---------------------------------------------------------------------------------|
+| `if`·`elsif`·`else`·`endif` |  ✅  | 기본 분기와 중첩 블록; 논리·관계 연산 확장은 위 표현식 표 참고                  |
+| `for`·`else`·`endfor`       |  ✅  | List·Array·Map·Iterable·Range·표준 SequenceDrop 반복, 빈 컬렉션·범위의 else     |
+| `forloop`                   |  ✅  | `index`, `index0`, `rindex`, `rindex0`, `first`, `last`, `length`, `parentloop` |
+| `for` 옵션                  |  ❌  | `limit`, `offset`, `offset: continue`, `reversed`, 옵션 적용 후 metadata        |
+| `assign`                    |  ❌  | 값·필터 결과 대입, 덮어쓰기, scope별 유지·가시성                                |
+| `capture`·`endcapture`      |  ❌  | 출력 캡처, 변수 저장, 캡처 결과와 scope·자원 제한                               |
+| `unless`·`endunless`        |  ❌  | 역조건 분기                                                                     |
+| `case`·`when`·`endcase`     |  ❌  | 값 비교, 다중 후보, else                                                        |
+| `break`                     |  ❌  | 가장 안쪽 반복 중단 및 중첩 블록·partial 경계의 전파                            |
+| `continue`                  |  ❌  | 반복 건너뛰기 및 중첩 블록·partial 경계의 전파                                  |
+| `cycle`                     |  ❌  | named·unnamed 그룹과 호출별 카운터 상태                                         |
+| `increment`                 |  ❌  | 일반 assign 변수와 구분되는 카운터                                              |
+| `decrement`                 |  ❌  | 감소 카운터                                                                     |
+| `tablerow`·`endtablerow`    |  ❌  | `cols`·`limit`·`offset`, HTML 행·셀 출력, `tablerowloop`, interrupt 처리        |
+| `raw`·`endraw`              |  ❌  | 내부 Liquid 소스를 해석하지 않고 출력                                           |
+| `comment`·`endcomment`      |  ❌  | 블록 주석과 delimiter·오류 처리                                                 |
+| Inline comment `#`          |  ❌  | inline 주석 문법과 `liquid` 블록 안의 주석                                      |
+| `doc`·`enddoc`              |  ❌  | 문서 블록 무출력, delimiter 및 중첩·미종료 오류                                 |
+| `echo`                      |  ❌  | 태그 안의 표현식 출력                                                           |
+| `liquid`                    |  ❌  | 줄 단위 태그 프로그램과 중첩 제어 흐름                                          |
+| `include`                   |  ❌  | 공유 scope, 인자·`with`·`for`·alias, 동적 이름, 상태·interrupt 공유             |
+| `render`                    |  ❌  | 격리 scope, 인자·`with`·`for`·alias, 반복 metadata, 상태·interrupt 격리         |
 
 ### 필터
 
@@ -216,12 +250,12 @@ Ruby 전용·Shopify 전용·선택적 확장을 미지원으로 표시한 것�
 공개 API인 `LiquidTemplate.kt`, `LiquidException.kt`, `LiquidDrop.kt`는 `com.m0n5t3r.liquid` 루트에 유지합니다.
 구현은 다음 책임에 따라 분리합니다.
 
-| 패키지                    | 파일                                                                       | 책임                                          |
-|---------------------------|----------------------------------------------------------------------------|-----------------------------------------------|
-| `internal.syntax`         | `Ast`, `Segment`, `Token`, `Scanner`, `TemplateParser`, `ExpressionParser` | Liquid 소스를 스캔·파싱해 AST 생성            |
-| `internal.runtime`        | `Renderer`, `Evaluator`, `RenderContext`, `Lookup`, `ValueSemantics`       | AST 실행, 환경·스코프 관리, 값 조회·비교·출력 |
-| `internal.runtime.filter` | `BuiltinFilters`                                                           | built-in filter 구현                          |
-| `internal.runtime.drop`   | `DropConversion`, `ForLoopDrop`                                            | Drop 변환과 반복 메타데이터 semantics         |
+| 패키지                    | 파일                                                                                             | 책임                                               |
+|---------------------------|--------------------------------------------------------------------------------------------------|----------------------------------------------------|
+| `internal.syntax`         | `Ast`, `Segment`, `Token`, `Scanner`, `TemplateParser`, `ExpressionParser`                       | Liquid 소스를 스캔·파싱해 AST 생성                 |
+| `internal.runtime`        | `Renderer`, `Evaluator`, `RenderContext`, `Lookup`, `ValueSemantics`, `LiquidRange`, `Unicode17` | AST 실행, 환경·스코프 관리, 값 조회·비교·출력·범위 |
+| `internal.runtime.filter` | `BuiltinFilters`                                                                                 | built-in filter 구현                               |
+| `internal.runtime.drop`   | `DropConversion`, `ForLoopDrop`                                                                  | Drop 변환과 반복 메타데이터 semantics              |
 
 `TemplateParser`는 템플릿 블록을, `ExpressionParser`는 표현식을 파싱합니다.
 `Renderer`는 노드를 순회하고, `Evaluator`는 표현식 평가와 필터 호출을 담당합니다.
@@ -284,13 +318,18 @@ val output = LiquidTemplate.compile(
 
 - `get(key)`: 속성·bracket 조회. 정수 bracket literal은 `BigInteger`, 문자열은 `String`, 동적 키는 환경 값의 타입을 유지합니다.
 - `toLiquid()`: 조회와 값 사용 전에 객체를 변환합니다. 기본값은 객체 자신이며, `null`을 반환하면 nil처럼 처리합니다.
-- `toLiquidValue()`: 출력·필터·조건에서 사용할 값을 제공합니다. 속성 탐색 중에는 호출하지 않으므로 자기 자신이나 새 Drop을 반환하는 중첩 조회가 가능합니다.
+- `toLiquidValue()`: 출력·필터·조건에서 사용할 값을 제공합니다. 속성 탐색과 Range 경계 변환 중에는 호출하지 않으므로 자기 자신이나 새 Drop을 반환하는 중첩 조회가 가능합니다.
 - `toLiquidString()`: 값 변환 후에도 Drop인 경우의 출력입니다. 기본값은 빈 문자열이며, 이런 Drop은 truthy입니다.
 - `Iterable`을 함께 구현하면 `for`에서 반복할 수 있습니다. 반복 변수와 `forloop`는 블록 안에서만 유효합니다.
 
 Drop 값의 truthiness는 Liquid 규칙을 따릅니다. `false`와 `null`만 falsy이고, `0`과 빈 문자열은 truthy입니다.
-지원 구문은 dotted/bracket 조회, `if`/`elsif`/`else`, `for`/`else`, `==`/`!=`, `empty`/`blank` 비교와 `upcase`/`downcase`/
-`capitalize`/`plus` 필터입니다.
+지원 구문은 아래와 같습니다.
+
+- dotted/bracket 조회
+- `(start..end)` 범위
+- `if`/`elsif`/`else`, `for`/`else`, `==`/`!=`, `empty`/`blank` 비교
+- `upcase`/ `downcase`/ `capitalize`/`plus` 필터
+
 이 목록은 Liquid 전체 문법을 지원한다는 의미가 아닙니다.
 
 호환성 bridge는 `_instantiate` marker를 Kotlin 표준 테스트 Drop으로 변환합니다.

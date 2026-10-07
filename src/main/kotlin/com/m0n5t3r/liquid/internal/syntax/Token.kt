@@ -21,6 +21,12 @@ internal data class TPipe(val line: Int) : Token
 
 internal data class TDot(val line: Int) : Token
 
+internal data class TRange(val line: Int) : Token
+
+internal data class TOpenParenthesis(val line: Int) : Token
+
+internal data class TCloseParenthesis(val line: Int) : Token
+
 internal data class TOpenBracket(val line: Int) : Token
 
 internal data class TCloseBracket(val line: Int) : Token

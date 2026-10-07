@@ -38,26 +38,39 @@ private fun StringBuilder.renderLoop(node: ForNode, context: RenderContext) {
         atLine(node.line) {
             convertDrop(evaluate(node.collection, context), node.line, materialize = false)
         }
+    val range = value as? LiquidRange
     val items =
         when (value) {
+            is LiquidRange -> emptyList()
             is List<*> -> value
             is Array<*> -> value.asList()
             is Map<*, *> -> value.entries.map { listOf(it.key, it.value) }
             is Iterable<*> -> atLine(node.line) { value.toList() }
-            else -> emptyList<Any?>()
+            else -> emptyList()
         }
-    if (items.isEmpty()) {
+    val isEmpty = if (range != null) range.start > range.end else items.isEmpty()
+    if (isEmpty) {
         renderNodes(node.elseChildren, context)
         return
     }
-    val loop = ForLoopDrop(items.size, context.get("forloop"))
+    val parent = context.get("forloop")
+    val loop =
+        if (range != null) ForLoopDrop(range.length, parent) else ForLoopDrop(items.size, parent)
     val scope = mutableMapOf<String, Any?>(node.variable to null, "forloop" to loop)
     context.push(scope)
     try {
-        for (index in items.indices) {
-            loop.index = index
-            scope[node.variable] = items[index]
-            renderNodes(node.children, context)
+        if (range != null) {
+            for (item in range) {
+                scope[node.variable] = item
+                renderNodes(node.children, context)
+                loop.advance()
+            }
+        } else {
+            for (index in items.indices) {
+                scope[node.variable] = items[index]
+                renderNodes(node.children, context)
+                loop.advance()
+            }
         }
     } finally {
         context.pop()

@@ -13,6 +13,7 @@ import com.m0n5t3r.liquid.internal.syntax.ExpressionNode
 import com.m0n5t3r.liquid.internal.syntax.FilterExpression
 import com.m0n5t3r.liquid.internal.syntax.IntegerLiteral
 import com.m0n5t3r.liquid.internal.syntax.NilLiteral
+import com.m0n5t3r.liquid.internal.syntax.RangeExpression
 import com.m0n5t3r.liquid.internal.syntax.StringLiteral
 import com.m0n5t3r.liquid.internal.syntax.Variable
 
@@ -28,7 +29,35 @@ internal fun evaluate(expression: ExpressionNode, context: RenderContext): Any? 
         is Variable -> resolveVariable(expression, context)
         is BinaryExpression -> evaluateBinary(expression, context)
         is FilterExpression -> evaluateFilter(expression, context)
+        is RangeExpression -> {
+            val allowDecimalTruncation =
+                isStaticLiteral(expression.start) && isStaticLiteral(expression.end)
+            LiquidRange(
+                rangeBound(expression.start, context, expression.line, allowDecimalTruncation),
+                rangeBound(expression.end, context, expression.line, allowDecimalTruncation),
+            )
+        }
     }
+
+private fun isStaticLiteral(expression: ExpressionNode): Boolean =
+    expression is StringLiteral ||
+        expression is IntegerLiteral ||
+        expression is DecimalLiteral ||
+        expression is NilLiteral ||
+        expression is EmptyLiteral ||
+        expression is BlankLiteral
+
+private fun rangeBound(
+    expression: ExpressionNode,
+    context: RenderContext,
+    line: Int,
+    allowDecimalTruncation: Boolean,
+) =
+    rangeInteger(
+        convertDrop(evaluate(expression, context), line, materialize = false),
+        line,
+        allowDecimalTruncation,
+    )
 
 private fun resolveVariable(variable: Variable, context: RenderContext): Any? {
     var current = context.get(variable.name)

@@ -68,7 +68,20 @@ internal fun tokenizeExpression(expression: String, startLine: Int): List<Token>
                 i++
             }
             c == '.' -> {
-                tokens.add(TDot(line))
+                if (i + 1 < n && expression[i + 1] == '.') {
+                    tokens.add(TRange(line))
+                    i += 2
+                } else {
+                    tokens.add(TDot(line))
+                    i++
+                }
+            }
+            c == '(' -> {
+                tokens.add(TOpenParenthesis(line))
+                i++
+            }
+            c == ')' -> {
+                tokens.add(TCloseParenthesis(line))
                 i++
             }
             c == '[' -> {
@@ -160,7 +173,7 @@ private fun parseNumber(
     while (i < n && expression[i].isDigit()) {
         i++
     }
-    if (i < n && expression[i] == '.') {
+    if (i < n && expression[i] == '.' && (i + 1 >= n || expression[i + 1] != '.')) {
         i++
         if (i >= n || !expression[i].isDigit()) {
             throw LiquidParseException("Invalid decimal number", line)

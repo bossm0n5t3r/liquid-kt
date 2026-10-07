@@ -23,6 +23,12 @@ internal data class BooleanLiteral(val value: Boolean) : ExpressionNode
 
 internal object NilLiteral : ExpressionNode
 
+internal data class RangeExpression(
+    val start: ExpressionNode,
+    val end: ExpressionNode,
+    val line: Int,
+) : ExpressionNode
+
 internal data class Variable(
     val name: String,
     val path: List<ExpressionNode>,

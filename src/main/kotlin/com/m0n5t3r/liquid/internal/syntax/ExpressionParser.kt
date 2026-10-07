@@ -102,10 +102,37 @@ internal class ExpressionParser(private val tokens: List<Token>) {
                 advance()
                 BlankLiteral
             }
+            is TOpenParenthesis -> {
+                advance()
+                val start = parseRangeBound()
+                expect(TRange(0))
+                val end = parseRangeBound()
+                expect(TCloseParenthesis(0))
+                RangeExpression(start, end, token.line)
+            }
             is TIdentifier -> parseVariable()
             else ->
                 throw LiquidParseException("Unexpected token ${tokenName(token)}", tokenLine(token))
         }
+    }
+
+    private fun parseRangeBound(): ExpressionNode {
+        val token = current()
+        if (
+            token !is TString &&
+                token !is TInteger &&
+                token !is TDecimal &&
+                token !is TNil &&
+                token !is TEmpty &&
+                token !is TBlank &&
+                token !is TIdentifier
+        ) {
+            throw LiquidParseException(
+                "Invalid expression type in range expression",
+                tokenLine(token),
+            )
+        }
+        return parsePrimary()
     }
 
     private fun parseVariable(): Variable {
@@ -156,6 +183,9 @@ private fun tokenName(token: Token): String {
         is TIdentifier -> "identifier"
         is TPipe -> "'|'"
         is TDot -> "'.'"
+        is TRange -> "'..'"
+        is TOpenParenthesis -> "'('"
+        is TCloseParenthesis -> "')'"
         is TOpenBracket -> "'['"
         is TCloseBracket -> "']'"
         is TColon -> "':'"
@@ -178,6 +208,9 @@ private fun tokenLine(token: Token): Int {
         is TIdentifier -> token.line
         is TPipe -> token.line
         is TDot -> token.line
+        is TRange -> token.line
+        is TOpenParenthesis -> token.line
+        is TCloseParenthesis -> token.line
         is TOpenBracket -> token.line
         is TCloseBracket -> token.line
         is TColon -> token.line

@@ -30,6 +30,15 @@ unknown_filter_strict_in_liquid_ruby
 property_access_on_nil_strict_in_liquid_ruby
 unknown_tag_strict_parse_error
 
+# Range output, lookup identity, and inclusive iteration.
+simple_range
+variable_range
+range_with_negative_numbers
+range_with_expression_bounds
+range_in_bracket
+for_range_literal
+for_range_variable
+
 # Portable standard drops (basics/drops.yml).
 drop_boolean_true_renders
 drop_boolean_false_renders
