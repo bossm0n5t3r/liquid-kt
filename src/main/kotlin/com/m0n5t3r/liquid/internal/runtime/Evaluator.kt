@@ -109,6 +109,25 @@ private fun evaluateFilter(expression: FilterExpression, context: RenderContext)
                 )
             BuiltinFilters.plus(left, right)
         }
+        "minus" -> {
+            val argument =
+                expression.arguments.firstOrNull()
+                    ?: throw LiquidRenderException(
+                        "minus requires an argument",
+                        expression.line,
+                    )
+            val left =
+                number(
+                    liquidValue(evaluate(expression.inner, context), expression.line),
+                    expression.line,
+                )
+            val right =
+                number(
+                    liquidValue(evaluate(argument, context), expression.line),
+                    expression.line,
+                )
+            BuiltinFilters.minus(left, right)
+        }
         // Unknown filters preserve the input without evaluating their arguments.
         else -> evaluate(expression.inner, context)
     }

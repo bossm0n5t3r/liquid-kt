@@ -27,8 +27,8 @@ upstream의 [구현 가이드](https://github.com/Shopify/liquid-spec/tree/84bf2
 | 검사               | 선택 범위                                               | Passed | Failed | Errors |
 |--------------------|---------------------------------------------------------|-------:|-------:|-------:|
 | `test`             | Kotlin 단위·회귀 테스트                                 |    120 |      0 |      0 |
-| `liquidSpecTest`   | `required-specs.txt`의 필수 검사                        |     72 |      0 |      0 |
-| `liquidSpecReport` | `basics`, `strict2`, `raise`, 현재 capability 제외 적용 |    305 |    266 |    322 |
+| `liquidSpecTest`   | `required-specs.txt`의 필수 검사                        |     76 |      0 |      0 |
+| `liquidSpecReport` | `basics`, `strict2`, `raise`, 현재 capability 제외 적용 |    309 |    262 |    322 |
 
 `full.json`이라는 이름은 모든 suite·mode·capability를 검사했다는 뜻이 아닙니다.
 Report task의 `BUILD SUCCESSFUL`도 호환성 전체 통과를 뜻하지 않습니다.
@@ -125,9 +125,10 @@ Map inspection에 진입하지 않는 순환 List·Array의 직접 출력도 보
 | `downcase`                                                                           |  ✅  | 문자열 소문자 변환, 빈 문자열·nil                                                             |
 | `capitalize`                                                                         |  ✅  | 전체 소문자화 후 첫 글자 titlecase, 빈 문자열·nil                                             |
 | `plus`                                                                               |  ✅  | 정수·소수 덧셈, 큰 정수, 기본 문자열 숫자 변환                                                |
+| `minus`                                                                              |  ✅  | 정수·소수 뺄셈, 큰 정수, nil을 0으로 처리, 양쪽 문자열 숫자 변환                              |
 | `size`                                                                               |  ❌  | 문자열·배열·Hash·nil 등 타입별 크기 필터                                                      |
 | `default`                                                                            |  ❌  | nil·false·빈 값 대체, `allow_false` named 인자                                                |
-| `minus`, `times`, `divided_by`, `modulo`, `abs`                                      |  ❌  | 산술, 정수/소수 결과 구분, 0 나눗셈·음수·coercion                                             |
+| `times`, `divided_by`, `modulo`, `abs`                                               |  ❌  | 산술, 정수/소수 결과 구분, 0 나눗셈·음수·coercion                                             |
 | `ceil`, `floor`, `round`, `at_least`, `at_most`                                      |  ❌  | 반올림·정밀도·상하한                                                                          |
 | `strip`, `lstrip`, `rstrip`, `squish`                                                |  ❌  | 앞뒤 공백 제거 및 연속 공백 정규화                                                            |
 | `strip_newlines`, `newline_to_br`, `strip_html`                                      |  ❌  | 개행·HTML 변환 및 제거                                                                        |
@@ -150,6 +151,11 @@ Map inspection에 진입하지 않는 순환 List·Array의 직접 출력도 보
 
 `flatten`은 spec의 체인에 등장하지만 reference의 공개 필터가 아닙니다.
 해당 중첩 배열 검사는 배열 필터의 입력 정규화만으로 기대값을 만족하므로, 별도 built-in 필터 구현 대상으로 분류하지 않습니다.
+
+`minus`의 Basics 검사 `filter_minus`, `minus_on_nil`, `nil_with_minus_filter`, `string_in_minus_filter`는 모두 통과했으며 필수 gate에
+포함합니다.
+두 피연산자가 정수이면 `BigInteger`, 소수가 포함되면 `BigDecimal`로 계산합니다.
+인자 개수·named 인자·타입별 coercion의 전체 호환성은 아직 미완료입니다.
 
 Shopify 필터의 세부 범위는 다음과 같습니다. 기록에 등장하는 host 커스텀 필터는 표준 built-in 필터로 취급하지 않습니다.
 
@@ -352,7 +358,7 @@ Drop 값의 truthiness는 Liquid 규칙을 따릅니다. `false`와 `null`만 fa
 - dotted/bracket 조회
 - `(start..end)` 범위
 - `if`/`elsif`/`else`, `for`/`else`, `==`/`!=`, `empty`/`blank` 비교
-- `upcase`/ `downcase`/ `capitalize`/`plus` 필터
+- `upcase`/ `downcase`/ `capitalize`/`plus`/`minus` 필터
 
 이 목록은 Liquid 전체 문법을 지원한다는 의미가 아닙니다.
 

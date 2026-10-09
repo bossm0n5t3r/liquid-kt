@@ -30,6 +30,12 @@ unknown_filter_strict_in_liquid_ruby
 property_access_on_nil_strict_in_liquid_ruby
 unknown_tag_strict_parse_error
 
+# Subtraction, nil inputs, and numeric string coercion.
+filter_minus
+minus_on_nil
+nil_with_minus_filter
+string_in_minus_filter
+
 # Range output, lookup identity, and inclusive iteration.
 simple_range
 variable_range

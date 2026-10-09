@@ -23,4 +23,8 @@ internal object BuiltinFilters {
     fun plus(left: Number, right: Number): Number =
         if (left is BigInteger && right is BigInteger) left + right
         else left.toBigDecimal() + right.toBigDecimal()
+
+    fun minus(left: Number, right: Number): Number =
+        if (left is BigInteger && right is BigInteger) left - right
+        else left.toBigDecimal() - right.toBigDecimal()
 }
