@@ -30,3 +30,10 @@ dependencies { testImplementation(libs.kotlin.test) }
 java { toolchain { languageVersion = JavaLanguageVersion.of(libs.versions.jvm.get().toInt()) } }
 
 tasks.named<Test>("test") { useJUnitPlatform() }
+
+tasks.register<Exec>("generateUnicode") {
+    group = "code generation"
+    description = "Regenerates pinned Unicode character properties using uv."
+    workingDir(layout.projectDirectory.asFile)
+    commandLine("uv", "run", "--no-project", "python", "scripts/generate_unicode.py")
+}

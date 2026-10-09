@@ -267,6 +267,30 @@ Ruby 전용·Shopify 전용·선택적 확장을 미지원으로 표시한 것�
 변수 AST는 루트 이름인 `name: String`과 이후 접근 경로인 `path: List<ExpressionNode>`를 분리합니다.
 빈 `path`는 단순 변수 접근을 의미하며, runtime은 경로의 첫 원소나 그 타입에 의존하지 않고 `name`에서 조회를 시작합니다.
 
+### Unicode 테이블 재생성
+
+`Unicode17.kt`는 `scripts/generate_unicode.py`가 생성합니다. 저장소 루트에서 uv로 실행하며,
+`.python-version`에 고정된 Python을 사용합니다. 표준 라이브러리만 사용하므로 `pyproject.toml`이나 `uv.lock`은 필요하지 않습니다.
+uv는 재생성 시에만 필요하며, 지정된 Python이 없으면 다운로드합니다. 일반 빌드나 라이브러리 런타임에는 uv·Python·네트워크 의존성을 추가하지 않습니다.
+
+```sh
+./gradlew generateUnicode
+uv run --no-project python scripts/generate_unicode.py --check
+```
+
+`generateUnicode`는 저장소 루트에서 `uv run --no-project python scripts/generate_unicode.py`를 실행하는 수동 task입니다.
+`build`나 `check`에는 연결하지 않습니다.
+
+생성기는 Unicode 버전과 버전별 공식 source URL을 고정하고, 원본 파일의 SHA-256을 검증한 후
+`Cn`을 제외한 모든 category의 First/Last 범위를 확장·병합합니다.
+생성 파일에도 버전·URL·원본 SHA-256·재생성 명령을 기록합니다.
+checksum이 다르면 출력 파일을 변경하지 않고 실패하며, `--check`는 재생성 결과와 저장된 파일의 byte 일치를 확인할 뿐 파일을 쓰지 않습니다.
+
+오프라인에서는 `--input /path/to/UnicodeData.txt`를 추가합니다. 로컬 원본도 동일한 SHA-256 검증을 거칩니다.
+Unicode 버전을 올릴 때는 생성기의 `UNICODE_VERSION`과 `SOURCE_SHA256`을 함께 갱신합니다. URL은 버전에서 파생됩니다.
+major 버전 변경 시 새 `UnicodeXX.kt`가 생성되므로 runtime의 `isAssignedInUnicodeXX` 참조를 이행하고 이전 버전 파일을 제거합니다.
+생성된 Kotlin 파일을 직접 고치지 말고 생성기의 템플릿·생성 규칙을 수정합니다.
+
 ### liquid-spec bridge
 
 호환성 검사용 bridge는 `src/liquidSpec` 안에서 다음 책임으로 분리하며, 배포 라이브러리에 포함하지 않습니다.
