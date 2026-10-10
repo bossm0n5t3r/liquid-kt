@@ -60,6 +60,27 @@ range_in_bracket
 for_range_literal
 for_range_variable
 
+# For segment options, nested parameters, continuation, and selected metadata.
+for_limit
+for_offset
+for_reversed
+for_limit_from_dotted_variable
+for_limit_from_bracket_notation
+for_limit_from_deeply_nested_variable
+for_offset_from_dotted_variable
+for_offset_and_limit_both_dotted
+for_collection_from_deep_path_with_limit
+for_offset_continue_basic
+for_offset_continue_until_end
+for_offset_continue_different_collections
+for_reversed_precedes_limit
+for_offset_continue_exhausted
+for_offset_continue_same_variable_different_collection
+forloop_length_reflects_limit
+forloop_length_with_offset
+forloop_length_offset_continue
+for_literal_range_reversed_offset_limit_keeps_metadata
+
 # Portable standard drops (basics/drops.yml).
 drop_boolean_true_renders
 drop_boolean_false_renders

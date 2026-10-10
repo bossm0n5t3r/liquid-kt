@@ -26,9 +26,9 @@ upstream의 [구현 가이드](https://github.com/Shopify/liquid-spec/tree/84bf2
 
 | 검사               | 선택 범위                                               | Passed | Failed | Errors |
 |--------------------|---------------------------------------------------------|-------:|-------:|-------:|
-| `test`             | Kotlin 단위·회귀 테스트                                 |    138 |      0 |      0 |
-| `liquidSpecTest`   | `required-specs.txt`의 필수 검사                        |     91 |      0 |      0 |
-| `liquidSpecReport` | `basics`, `strict2`, `raise`, 현재 capability 제외 적용 |    326 |    245 |    322 |
+| `test`             | Kotlin 단위·회귀 테스트                                 |    216 |      0 |      0 |
+| `liquidSpecTest`   | `required-specs.txt`의 필수 검사                        |    110 |      0 |      0 |
+| `liquidSpecReport` | `basics`, `strict2`, `raise`, 현재 capability 제외 적용 |    345 |    245 |    303 |
 
 `full.json`이라는 이름은 모든 suite·mode·capability를 검사했다는 뜻이 아닙니다.
 Report task의 `BUILD SUCCESSFUL`도 호환성 전체 통과를 뜻하지 않습니다.
@@ -94,7 +94,7 @@ Map inspection에 진입하지 않는 순환 List·Array의 직접 출력도 보
 | `if`·`elsif`·`else`·`endif` |  ✅  | 기본 분기와 중첩 블록; 논리·관계 연산 확장은 위 표현식 표 참고                  |
 | `for`·`else`·`endfor`       |  ✅  | List·Array·Map·Iterable·Range·표준 SequenceDrop 반복, 빈 컬렉션·범위의 else     |
 | `forloop`                   |  ✅  | `index`, `index0`, `rindex`, `rindex0`, `first`, `last`, `length`, `parentloop` |
-| `for` 옵션                  |  ❌  | `limit`, `offset`, `offset: continue`, `reversed`, 옵션 적용 후 metadata        |
+| `for` 옵션                  |  ✅  | `limit`, `offset`, `offset: continue`, `reversed`, 선택 구간 기준 metadata      |
 | `assign`                    |  ❌  | 값·필터 결과 대입, 덮어쓰기, scope별 유지·가시성                                |
 | `capture`·`endcapture`      |  ❌  | 출력 캡처, 변수 저장, 캡처 결과와 scope·자원 제한                               |
 | `unless`·`endunless`        |  ❌  | 역조건 분기                                                                     |
@@ -113,6 +113,29 @@ Map inspection에 진입하지 않는 순환 List·Array의 직접 출력도 보
 | `liquid`                    |  ❌  | 줄 단위 태그 프로그램과 중첩 제어 흐름                                          |
 | `include`                   |  ❌  | 공유 scope, 인자·`with`·`for`·alias, 동적 이름, 상태·interrupt 공유             |
 | `render`                    |  ❌  | 격리 scope, 인자·`with`·`for`·alias, 반복 metadata, 상태·interrupt 격리         |
+
+`for`는 0-based `offset`부터 `limit`개를 선택한 뒤, `reversed`이면 선택 구간만 역순으로 반복합니다.
+`reversed`는 컬렉션 표현식 바로 뒤에 둡니다. `limit:`·`offset:`의 순서는 자유이며 comma 구분도 허용합니다.
+중복된 named 옵션은 마지막 값이 적용됩니다. 옵션 값은 literal과 dotted/bracket 변수를 지원합니다.
+`forloop`의 길이·정방향/역방향 인덱스·first/last는 원본 컬렉션이 아닌 선택 구간 기준이며, 선택 구간이 비면 `else`를 실행합니다.
+
+`offset: continue`는 같은 반복 변수와 컬렉션 표현식의 이전 선택 구간 끝에서 이어 갑니다.
+표현식의 토큰 사이 공백은 무시하지만 변수 이름·접근 문법·literal 표기는 구분하며, 같은 컬렉션 객체를 참조하는 다른 표현식은 상태를 공유하지 않습니다.
+처음 사용하면 offset 0이고, 역순 반복도 원본에서 선택한 구간의 길이만큼 진행합니다.
+상태는 scope 밖에서도 같은 render 안에 유지하며, 각 render 호출에서 초기화됩니다.
+`include`·`render` 태그의 partial 간 상태 공유·격리는 해당 태그 미구현으로 아직 검증 범위 밖입니다.
+
+nil 옵션은 `limit` 무제한·`offset` 0으로 처리합니다. 정수와 엄격한 정수 문자열을 허용하고 소수·boolean·잘못된 정수 문자열은 render 오류입니다.
+문자열은 부호·주변 공백·진법 접두사·유효한 underscore 구분자를 허용합니다.
+음수 offset은 실제 시작을 0으로 보정하지만 종료점은 원래 offset + limit로 계산합니다.
+예를 들어 `offset:-2 limit:4`는 처음 두 원소를 선택합니다. 종료점이 시작 이하이면 빈 구간입니다.
+continue 위치도 보정 전 offset + 선택 구간 길이로 저장하므로, `offset:-2 limit:4` 다음의 `offset:continue limit:2`는 처음 두 원소를 다시 반복합니다.
+Range의 옵션 계산도 `BigInteger`를 사용하며, 큰 offset을 순회하거나 선택 구간을 배열로 펼치지 않습니다.
+일반 Iterable은 metadata 계산을 위해 선택 구간만 버퍼링하며, 건너뛸 offset만큼은 iterator를 진행합니다.
+
+옵션 회귀 테스트 78개와 Basics의 관련 spec 19개를 추가로 검증합니다.
+해당 19개는 `conformance/required-specs.txt`의 필수 gate에 포함하며,
+전체 Basics 리포트에는 여전히 미지원 태그·필터·partial 등의 실패·오류가 남아 있습니다.
 
 ### 필터
 
@@ -363,7 +386,7 @@ Drop 값의 truthiness는 Liquid 규칙을 따릅니다. `false`와 `null`만 fa
 
 - dotted/bracket 조회
 - `(start..end)` 범위
-- `if`/`elsif`/`else`, `for`/`else`, `==`/`!=`, `empty`/`blank` 비교
+- `if`/`elsif`/`else`, `for`/`else`와 `limit`/`offset`/`offset: continue`/`reversed`, `==`/`!=`, `empty`/`blank` 비교
 - `upcase`/`downcase`/`capitalize`/`plus`/`minus`/`times`/`divided_by`/`modulo`/`abs` 필터
 
 이 목록은 Liquid 전체 문법을 지원한다는 의미가 아닙니다.

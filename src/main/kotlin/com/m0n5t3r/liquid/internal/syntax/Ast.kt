@@ -62,6 +62,11 @@ internal data class IfNode(
 internal data class ForNode(
     val variable: String,
     val collection: ExpressionNode,
+    val continuationKey: String,
+    val limit: ExpressionNode?,
+    val offset: ExpressionNode?,
+    val offsetContinue: Boolean,
+    val reversed: Boolean,
     val children: List<Node>,
     val elseChildren: List<Node>,
     val line: Int,

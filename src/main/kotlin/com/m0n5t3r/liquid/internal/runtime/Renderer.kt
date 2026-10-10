@@ -1,14 +1,17 @@
 package com.m0n5t3r.liquid.internal.runtime
 
+import com.m0n5t3r.liquid.LiquidDrop
 import com.m0n5t3r.liquid.internal.runtime.drop.ForLoopDrop
 import com.m0n5t3r.liquid.internal.runtime.drop.convertDrop
 import com.m0n5t3r.liquid.internal.runtime.drop.liquidValue
+import com.m0n5t3r.liquid.internal.syntax.ExpressionNode
 import com.m0n5t3r.liquid.internal.syntax.ForNode
 import com.m0n5t3r.liquid.internal.syntax.IfNode
 import com.m0n5t3r.liquid.internal.syntax.Node
 import com.m0n5t3r.liquid.internal.syntax.OutputNode
 import com.m0n5t3r.liquid.internal.syntax.RootNode
 import com.m0n5t3r.liquid.internal.syntax.TextNode
+import java.math.BigInteger
 
 internal fun render(root: RootNode, environment: Map<String, Any?>): String = buildString {
     renderNodes(root.children, RenderContext(environment))
@@ -34,40 +37,79 @@ private fun StringBuilder.renderNodes(nodes: List<Node>, context: RenderContext)
 }
 
 private fun StringBuilder.renderLoop(node: ForNode, context: RenderContext) {
+    val from =
+        if (node.offsetContinue) context.loopOffset(node.continuationKey)
+        else loopInteger(node.offset, context, node.line) ?: BigInteger.ZERO
     val value =
         atLine(node.line) {
             convertDrop(evaluate(node.collection, context), node.line, materialize = false)
         }
+    val limit = loopInteger(node.limit, context, node.line)
+    val to = limit?.plus(from)
+    val start = from.max(BigInteger.ZERO)
     val range = value as? LiquidRange
     val items =
         when (value) {
             is LiquidRange -> emptyList()
             is List<*> -> value
             is Array<*> -> value.asList()
-            is Map<*, *> -> value.entries.map { listOf(it.key, it.value) }
-            is Iterable<*> -> atLine(node.line) { value.toList() }
+            is Map<*, *> ->
+                atLine(node.line) {
+                    selectItems(
+                        value.entries.asSequence().map { listOf(it.key, it.value) }.asIterable(),
+                        start,
+                        to,
+                    )
+                }
+            is Iterable<*> -> atLine(node.line) { selectItems(value, start, to) }
             else -> emptyList()
         }
-    val isEmpty = if (range != null) range.start > range.end else items.isEmpty()
+    val buffered =
+        value is Map<*, *> || (value is Iterable<*> && value !is List<*> && range == null)
+    val sourceLength = range?.length ?: BigInteger.valueOf(items.size.toLong())
+    val finish = if (buffered) sourceLength else (to ?: sourceLength).min(sourceLength)
+    val segmentStart = if (buffered) BigInteger.ZERO else start
+    val length = (finish - segmentStart).max(BigInteger.ZERO)
+    context.saveLoopOffset(node.continuationKey, from + length)
+    val isEmpty = length.signum() == 0
     if (isEmpty) {
         renderNodes(node.elseChildren, context)
         return
     }
     val parent = context.get("forloop")
-    val loop =
-        if (range != null) ForLoopDrop(range.length, parent) else ForLoopDrop(items.size, parent)
+    val loop = ForLoopDrop(length, parent)
     val scope = mutableMapOf<String, Any?>(node.variable to null, "forloop" to loop)
     context.push(scope)
     try {
         if (range != null) {
-            for (item in range) {
-                scope[node.variable] = item
-                renderNodes(node.children, context)
-                loop.advance()
+            var item =
+                range.start +
+                    start +
+                    if (node.reversed) length - BigInteger.ONE else BigInteger.ZERO
+            val step = if (node.reversed) BigInteger.ONE.negate() else BigInteger.ONE
+            if (length.bitLength() < Int.SIZE_BITS) {
+                repeat(length.toInt()) {
+                    scope[node.variable] = item
+                    renderNodes(node.children, context)
+                    loop.advance()
+                    item += step
+                }
+            } else {
+                var remaining = length
+                while (remaining.signum() > 0) {
+                    scope[node.variable] = item
+                    renderNodes(node.children, context)
+                    loop.advance()
+                    remaining -= BigInteger.ONE
+                    item += step
+                }
             }
         } else {
-            for (index in items.indices) {
-                scope[node.variable] = items[index]
+            val count = length.toInt()
+            val first = segmentStart.toInt()
+            for (index in 0 until count) {
+                scope[node.variable] =
+                    items[if (node.reversed) first + count - index - 1 else first + index]
                 renderNodes(node.children, context)
                 loop.advance()
             }
@@ -75,4 +117,40 @@ private fun StringBuilder.renderLoop(node: ForNode, context: RenderContext) {
     } finally {
         context.pop()
     }
+}
+
+private fun loopInteger(
+    expression: ExpressionNode?,
+    context: RenderContext,
+    line: Int,
+): BigInteger? =
+    atLine(line) {
+        val value =
+            expression?.let { convertDrop(evaluate(it, context), line, materialize = false) }
+                ?: return@atLine null
+        when (value) {
+            is BigInteger -> value
+            is Byte,
+            is Short,
+            is Int,
+            is Long -> BigInteger.valueOf((value as Number).toLong())
+            is LiquidDrop -> strictRubyInteger(value.toLiquidString(), line)
+            else -> strictRubyInteger(value.toString(), line)
+        }
+    }
+
+private fun selectItems(value: Iterable<*>, from: BigInteger, to: BigInteger?): List<Any?> {
+    if (to != null && to <= from) return emptyList()
+    val maxIndex = BigInteger.valueOf(Long.MAX_VALUE)
+    val start = from.min(maxIndex).toLong()
+    val finish = to?.min(maxIndex)?.toLong() ?: Long.MAX_VALUE
+    val selected = mutableListOf<Any?>()
+    val iterator = value.iterator()
+    var index = 0L
+    while (index < finish && iterator.hasNext()) {
+        val item = iterator.next()
+        if (index >= start) selected.add(item)
+        index++
+    }
+    return selected
 }

@@ -12,7 +12,8 @@ internal fun parseExpression(expression: String, startLine: Int): ExpressionNode
 }
 
 internal class ExpressionParser(private val tokens: List<Token>) {
-    private var position = 0
+    internal var position = 0
+        private set
 
     private fun current(): Token = tokens[position]
 

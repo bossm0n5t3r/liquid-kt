@@ -102,14 +102,38 @@ private class TemplateParser(private val segments: List<Segment>) {
         if (rest.isEmpty()) {
             throw LiquidParseException("Expected variable in 'for' tag", forTag.line)
         }
-        val tokens = tokenizeExpression(rest, forTag.line)
+        val lexemes = mutableListOf<String>()
+        val tokens = tokenizeExpression(rest, forTag.line, lexemes)
         val parser = ExpressionParser(tokens)
         val variable = parser.consumeIdentifier()
         if (!parser.matchIdentifier("in")) {
             throw LiquidParseException("Expected 'in' in 'for' tag", forTag.line)
         }
+        val collectionStart = parser.position
         val collection = parser.parseExpression()
-        parser.expect(TEof(0))
+        val continuationKey =
+            variable + "-" + lexemes.subList(collectionStart, parser.position).joinToString("")
+        val reversed = parser.matchIdentifier("reversed")
+        var limit: ExpressionNode? = null
+        var offset: ExpressionNode? = null
+        var offsetContinue = false
+        while (!parser.match(TEof::class)) {
+            parser.match(TComma::class)
+            val attribute = parser.consumeIdentifier()
+            if (attribute != "limit" && attribute != "offset") {
+                throw LiquidParseException("Invalid 'for' attribute '$attribute'", forTag.line)
+            }
+            parser.expect(TColon(0))
+            val expression = parser.parseExpression()
+            if (attribute == "limit") limit = expression
+            else {
+                offsetContinue =
+                    expression is Variable &&
+                        expression.name == "continue" &&
+                        expression.path.isEmpty()
+                offset = if (offsetContinue) null else expression
+            }
+        }
         position++
         val children = parseBlock(FOR_BRANCH_TERMINATORS)
         if (position >= segments.size) {
@@ -132,7 +156,18 @@ private class TemplateParser(private val segments: List<Segment>) {
                 }
                 else -> throw LiquidParseException("Expected 'endfor'", forTag.line)
             }
-        return ForNode(variable, collection, children, elseChildren, forTag.line)
+        return ForNode(
+            variable,
+            collection,
+            continuationKey,
+            limit,
+            offset,
+            offsetContinue,
+            reversed,
+            children,
+            elseChildren,
+            forTag.line,
+        )
     }
 
     private fun parseTagExpression(tag: TagSegment): ExpressionNode {

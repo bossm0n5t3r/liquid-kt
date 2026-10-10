@@ -50,13 +50,18 @@ internal fun scanTemplate(source: String): List<Segment> {
     return segments
 }
 
-internal fun tokenizeExpression(expression: String, startLine: Int): List<Token> {
+internal fun tokenizeExpression(
+    expression: String,
+    startLine: Int,
+    lexemes: MutableList<String>? = null,
+): List<Token> {
     val tokens = mutableListOf<Token>()
     var i = 0
     var line = startLine
     val n = expression.length
 
     while (i < n) {
+        val start = i
         val c = expression[i]
         when {
             c.isWhitespace() -> {
@@ -127,6 +132,7 @@ internal fun tokenizeExpression(expression: String, startLine: Int): List<Token>
             c.isLetter() || c == '_' -> i = parseIdentifier(expression, i, tokens, line)
             else -> throw LiquidParseException("Unexpected character '$c'", line)
         }
+        if (lexemes != null && !c.isWhitespace()) lexemes.add(expression.substring(start, i))
     }
     tokens.add(TEof(line))
     return tokens

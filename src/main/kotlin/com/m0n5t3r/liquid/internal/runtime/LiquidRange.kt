@@ -63,7 +63,7 @@ private fun String.coerceIntegerPrefix(): BigInteger {
     return (if (underscores) prefix.replace("_", "") else prefix).toBigInteger()
 }
 
-private fun strictRubyInteger(text: String, line: Int): BigInteger {
+internal fun strictRubyInteger(text: String, line: Int): BigInteger {
     var start = 0
     while (start < text.length && text[start] in RANGE_WHITESPACE) start++
     var end = text.length - 1

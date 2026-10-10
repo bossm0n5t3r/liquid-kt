@@ -1,7 +1,16 @@
 package com.m0n5t3r.liquid.internal.runtime
 
+import java.math.BigInteger
+
 internal class RenderContext(private val environment: Map<String, Any?>) {
     private val scopes = mutableListOf<Map<String, Any?>>()
+    private val loopOffsets = mutableMapOf<String, BigInteger>()
+
+    fun loopOffset(key: String): BigInteger = loopOffsets[key] ?: BigInteger.ZERO
+
+    fun saveLoopOffset(key: String, offset: BigInteger) {
+        loopOffsets[key] = offset
+    }
 
     fun get(name: String): Any? {
         for (index in scopes.indices.reversed()) {
