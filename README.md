@@ -26,9 +26,9 @@ upstream의 [구현 가이드](https://github.com/Shopify/liquid-spec/tree/84bf2
 
 | 검사               | 선택 범위                                               | Passed | Failed | Errors |
 |--------------------|---------------------------------------------------------|-------:|-------:|-------:|
-| `test`             | Kotlin 단위·회귀 테스트                                 |    120 |      0 |      0 |
-| `liquidSpecTest`   | `required-specs.txt`의 필수 검사                        |     76 |      0 |      0 |
-| `liquidSpecReport` | `basics`, `strict2`, `raise`, 현재 capability 제외 적용 |    309 |    262 |    322 |
+| `test`             | Kotlin 단위·회귀 테스트                                 |    138 |      0 |      0 |
+| `liquidSpecTest`   | `required-specs.txt`의 필수 검사                        |     91 |      0 |      0 |
+| `liquidSpecReport` | `basics`, `strict2`, `raise`, 현재 capability 제외 적용 |    326 |    245 |    322 |
 
 `full.json`이라는 이름은 모든 suite·mode·capability를 검사했다는 뜻이 아닙니다.
 Report task의 `BUILD SUCCESSFUL`도 호환성 전체 통과를 뜻하지 않습니다.
@@ -126,9 +126,12 @@ Map inspection에 진입하지 않는 순환 List·Array의 직접 출력도 보
 | `capitalize`                                                                         |  ✅  | 전체 소문자화 후 첫 글자 titlecase, 빈 문자열·nil                                             |
 | `plus`                                                                               |  ✅  | 정수·소수 덧셈, 큰 정수, 기본 문자열 숫자 변환                                                |
 | `minus`                                                                              |  ✅  | 정수·소수 뺄셈, 큰 정수, nil을 0으로 처리, 양쪽 문자열 숫자 변환                              |
+| `times`                                                                              |  ✅  | 정수·소수 곱셈, 큰 정수·소수 정밀도 유지, nil·문자열 숫자 변환                                |
+| `divided_by`                                                                         |  ✅  | 정수 floor 나눗셈, 소수 피연산자의 floating-point 결과, 0 나눗셈 render 오류                  |
+| `modulo`                                                                             |  ✅  | 정수·소수 나머지, divisor와 같은 부호, 0 나머지 연산 render 오류                              |
+| `abs`                                                                                |  ✅  | 정수·소수 절댓값, 큰 음수·0·nil·문자열 숫자 변환                                              |
 | `size`                                                                               |  ❌  | 문자열·배열·Hash·nil 등 타입별 크기 필터                                                      |
 | `default`                                                                            |  ❌  | nil·false·빈 값 대체, `allow_false` named 인자                                                |
-| `times`, `divided_by`, `modulo`, `abs`                                               |  ❌  | 산술, 정수/소수 결과 구분, 0 나눗셈·음수·coercion                                             |
 | `ceil`, `floor`, `round`, `at_least`, `at_most`                                      |  ❌  | 반올림·정밀도·상하한                                                                          |
 | `strip`, `lstrip`, `rstrip`, `squish`                                                |  ❌  | 앞뒤 공백 제거 및 연속 공백 정규화                                                            |
 | `strip_newlines`, `newline_to_br`, `strip_html`                                      |  ❌  | 개행·HTML 변환 및 제거                                                                        |
@@ -152,10 +155,13 @@ Map inspection에 진입하지 않는 순환 List·Array의 직접 출력도 보
 `flatten`은 spec의 체인에 등장하지만 reference의 공개 필터가 아닙니다.
 해당 중첩 배열 검사는 배열 필터의 입력 정규화만으로 기대값을 만족하므로, 별도 built-in 필터 구현 대상으로 분류하지 않습니다.
 
-`minus`의 Basics 검사 `filter_minus`, `minus_on_nil`, `nil_with_minus_filter`, `string_in_minus_filter`는 모두 통과했으며 필수 gate에
-포함합니다.
-두 피연산자가 정수이면 `BigInteger`, 소수가 포함되면 `BigDecimal`로 계산합니다.
-인자 개수·named 인자·타입별 coercion의 전체 호환성은 아직 미완료입니다.
+`minus`, `times`, `divided_by`, `modulo`, `abs`의 관련 Basics 검사와 `chain_math_filters`를 필수 gate에 포함합니다.
+덧셈·뺄셈·곱셈·나머지는 두 피연산자가 정수이면 `BigInteger`, 소수가 포함되면 `BigDecimal`로 계산합니다.
+`divided_by`는 정수끼리 계산할 때 음수도 floor 처리합니다. 소수가 포함되면 `DECIMAL128`로 계산한 뒤 `Double`로 변환하며,
+reference의 일반 소수 출력에 맞추는 대신 소수 나눗셈 결과의 임의 정밀도는 유지하지 않습니다.
+`modulo`의 0이 아닌 결과는 divisor의 부호를 따릅니다. 나눗셈·나머지의 0 divisor는 render 오류이며, 비유한 숫자 입력·출력도 거부합니다.
+이항 산술 필터는 positional 인자 1개, `abs`는 0개만 허용하며, 개수가 다르면 해당 템플릿 행의 render 오류입니다.
+숫자 문자열과 nil 변환은 지원하지만, 문자열의 숫자 접두사·주변 공백 등 Ruby coercion과 named 인자의 전체 호환성은 아직 미완료입니다.
 
 Shopify 필터의 세부 범위는 다음과 같습니다. 기록에 등장하는 host 커스텀 필터는 표준 built-in 필터로 취급하지 않습니다.
 
@@ -268,7 +274,7 @@ Ruby 전용·Shopify 전용·선택적 확장을 미지원으로 표시한 것�
 `Lookup`은 속성·인덱스 조회를, `ValueSemantics`는 truthiness·비교·숫자 변환·출력을 처리합니다.
 `DropConversion`은 조회용 변환과 최종 값 변환을 구분합니다. 공개 `LiquidDrop` 자체는 내부 패키지로 옮기지 않습니다.
 필터는 runtime의 값 변환·출력 semantics를 사용하므로 `runtime.filter`에 둡니다.
-숫자 필터와 비교는 `BigInteger`·`BigDecimal`을 사용해 큰 정수와 소수를 함께 처리할 때 정밀도를 유지합니다.
+숫자 필터와 비교는 `BigInteger`·`BigDecimal`을 사용합니다. 소수 나눗셈 결과만 위 필터 계약에 따라 `Double`로 변환합니다.
 
 변수 AST는 루트 이름인 `name: String`과 이후 접근 경로인 `path: List<ExpressionNode>`를 분리합니다.
 빈 `path`는 단순 변수 접근을 의미하며, runtime은 경로의 첫 원소나 그 타입에 의존하지 않고 `name`에서 조회를 시작합니다.
@@ -358,7 +364,7 @@ Drop 값의 truthiness는 Liquid 규칙을 따릅니다. `false`와 `null`만 fa
 - dotted/bracket 조회
 - `(start..end)` 범위
 - `if`/`elsif`/`else`, `for`/`else`, `==`/`!=`, `empty`/`blank` 비교
-- `upcase`/ `downcase`/ `capitalize`/`plus`/`minus` 필터
+- `upcase`/`downcase`/`capitalize`/`plus`/`minus`/`times`/`divided_by`/`modulo`/`abs` 필터
 
 이 목록은 Liquid 전체 문법을 지원한다는 의미가 아닙니다.
 
