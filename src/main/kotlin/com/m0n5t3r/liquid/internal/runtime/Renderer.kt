@@ -6,6 +6,7 @@ import com.m0n5t3r.liquid.internal.runtime.drop.convertDrop
 import com.m0n5t3r.liquid.internal.runtime.drop.liquidValue
 import com.m0n5t3r.liquid.internal.syntax.AssignNode
 import com.m0n5t3r.liquid.internal.syntax.CaptureNode
+import com.m0n5t3r.liquid.internal.syntax.CaseNode
 import com.m0n5t3r.liquid.internal.syntax.ExpressionNode
 import com.m0n5t3r.liquid.internal.syntax.ForNode
 import com.m0n5t3r.liquid.internal.syntax.IfNode
@@ -33,6 +34,7 @@ private fun StringBuilder.renderNodes(nodes: List<Node>, context: RenderContext)
                     context,
                 )
             }
+            is CaseNode -> renderCase(node, context)
             is ForNode -> renderLoop(node, context)
             is AssignNode -> {
                 val value =
@@ -48,6 +50,28 @@ private fun StringBuilder.renderNodes(nodes: List<Node>, context: RenderContext)
             is CaptureNode -> {
                 val captured = buildString { renderNodes(node.children, context) }
                 context.assign(node.name, captured)
+            }
+        }
+    }
+}
+
+private fun StringBuilder.renderCase(node: CaseNode, context: RenderContext) {
+    var matched = false
+    for (branch in node.branches) {
+        if (branch.candidates.isEmpty()) {
+            if (!matched) renderNodes(branch.children, context)
+            continue
+        }
+        for (candidate in branch.candidates) {
+            // Each candidate is an independent condition, not a switch membership test.
+            // Re-evaluate the subject after prior bodies may have changed assignments.
+            val left =
+                atLine(node.line) { liquidValue(evaluate(node.expression, context), node.line) }
+            val right =
+                atLine(branch.line) { liquidValue(evaluate(candidate, context), branch.line) }
+            if (atLine(branch.line) { liquidEquals(left, right) }) {
+                matched = true
+                renderNodes(branch.children, context)
             }
         }
     }

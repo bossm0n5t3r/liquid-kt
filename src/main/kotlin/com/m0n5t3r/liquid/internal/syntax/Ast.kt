@@ -59,6 +59,19 @@ internal data class IfNode(
     val line: Int,
 ) : Node
 
+internal data class CaseNode(
+    val expression: ExpressionNode,
+    val branches: List<CaseBranch>,
+    val line: Int,
+) : Node
+
+// An empty candidate list denotes else; order matters even for else branches.
+internal data class CaseBranch(
+    val candidates: List<ExpressionNode>,
+    val children: List<Node>,
+    val line: Int,
+)
+
 internal data class ForNode(
     val variable: String,
     val collection: ExpressionNode,

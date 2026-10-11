@@ -9,6 +9,7 @@ private val UNLESS_END_TERMINATORS = setOf("endunless")
 private val FOR_BRANCH_TERMINATORS = setOf("else", "endfor")
 private val FOR_END_TERMINATORS = setOf("endfor")
 private val CAPTURE_END_TERMINATORS = setOf("endcapture")
+private val CASE_BRANCH_TERMINATORS = setOf("when", "else", "endcase")
 
 internal fun parseTemplate(segments: List<Segment>): RootNode {
     val parser = TemplateParser(segments)
@@ -54,6 +55,7 @@ private class TemplateParser(private val segments: List<Segment>) {
                         "for" -> children.add(parseFor())
                         "assign" -> children.add(parseAssign())
                         "capture" -> children.add(parseCapture())
+                        "case" -> children.add(parseCase())
                         else ->
                             throw LiquidParseException(
                                 "Unknown tag '${segment.name}'",
@@ -228,6 +230,38 @@ private class TemplateParser(private val segments: List<Segment>) {
         }
         expectTerminator("endcapture")
         return CaptureNode(name, children, captureTag.line)
+    }
+
+    private fun parseCase(): CaseNode {
+        val caseTag = segments[position++] as TagSegment
+        val subjectParser = caseExpressionParser(caseTag)
+        val expression = subjectParser.parseValueExpression()
+        subjectParser.expect(TEof(0))
+        // Liquid parses the prelude but never renders it.
+        parseBlock(CASE_BRANCH_TERMINATORS)
+        val branches = mutableListOf<CaseBranch>()
+        while (position < segments.size) {
+            val tag = segments[position++] as TagSegment
+            if (tag.name == "endcase") {
+                return CaseNode(expression, branches, caseTag.line)
+            }
+            val parser = caseExpressionParser(tag)
+            val candidates = mutableListOf<ExpressionNode>()
+            if (tag.name == "when") {
+                do {
+                    candidates.add(parser.parseValueExpression(comparisonLiterals = true))
+                } while (parser.match(TComma::class) || parser.matchIdentifier("or"))
+            }
+            parser.expect(TEof(0))
+            branches.add(CaseBranch(candidates, parseBlock(CASE_BRANCH_TERMINATORS), tag.line))
+        }
+        throw LiquidParseException("Unclosed 'case'", caseTag.line)
+    }
+
+    private fun caseExpressionParser(tag: TagSegment): ExpressionParser {
+        val nameEnd = tag.content.indexOfFirst { it.isWhitespace() }
+        val rest = if (nameEnd < 0) "" else tag.content.substring(nameEnd)
+        return ExpressionParser(tokenizeExpression(rest, tag.line))
     }
 
     private fun parseTagExpression(tag: TagSegment): ExpressionNode {

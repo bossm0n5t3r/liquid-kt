@@ -50,6 +50,13 @@ internal class ExpressionParser(private val tokens: List<Token>) {
     internal fun parseExpression(): ExpressionNode =
         parseFilterChain(parseComparison(), assignment = false)
 
+    internal fun parseValueExpression(comparisonLiterals: Boolean = false): ExpressionNode =
+        when {
+            comparisonLiterals && match(TEmpty::class) -> EmptyLiteral
+            comparisonLiterals && match(TBlank::class) -> BlankLiteral
+            else -> parsePrimary(assignment = true)
+        }
+
     internal fun parseAssignExpression(): ExpressionNode {
         return if (current() is TEof) NilLiteral
         else parseFilterChain(parsePrimary(assignment = true), assignment = true)

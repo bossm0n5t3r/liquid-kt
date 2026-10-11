@@ -121,6 +121,15 @@ unless_empty_guard_blocks_output
 truthiness_in_unless
 forloop_last
 
+# Case value matching, multiple candidates, fallback, and nested variable lookup.
+# All six basics specs verified by liquidSpecReport.
+case_basic
+case_no_match
+case_else
+case_multiple_values
+case_string
+case_dotted_variable
+
 # Portable standard drops (basics/drops.yml).
 drop_boolean_true_renders
 drop_boolean_false_renders
