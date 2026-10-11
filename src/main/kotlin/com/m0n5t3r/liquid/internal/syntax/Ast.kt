@@ -77,3 +77,9 @@ internal data class AssignNode(
     val expression: ExpressionNode,
     val line: Int,
 ) : Node
+
+internal data class CaptureNode(
+    val name: String,
+    val children: List<Node>,
+    val line: Int,
+) : Node

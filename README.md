@@ -26,33 +26,35 @@ upstream의 [구현 가이드](https://github.com/Shopify/liquid-spec/tree/84bf2
 
 | 검사               | 선택 범위                                               | Passed | Failed | Errors |
 |--------------------|---------------------------------------------------------|-------:|-------:|-------:|
-| `test`             | Kotlin 단위·회귀 테스트                                 |    282 |      0 |      0 |
-| `liquidSpecTest`   | `required-specs.txt`의 필수 검사                        |    127 |      0 |      0 |
-| `liquidSpecReport` | `basics`, `strict2`, `raise`, 현재 capability 제외 적용 |    362 |    247 |    284 |
+| `test`             | Kotlin 단위·회귀 테스트                                 |    324 |      0 |      0 |
+| `liquidSpecTest`   | `required-specs.txt`의 필수 검사                        |    132 |      0 |      0 |
+| `liquidSpecReport` | `basics`, `strict2`, `raise`, 현재 capability 제외 적용 |    367 |    249 |    277 |
 
 `full.json`이라는 이름은 모든 suite·mode·capability를 검사했다는 뜻이 아닙니다.
 Report task의 `BUILD SUCCESSFUL`도 호환성 전체 통과를 뜻하지 않습니다.
+capture 회귀 테스트 42개와 관련 필수 Basics spec 5개를 포함합니다.
+전체 리포트에는 미지원 필터·태그 등의 실패·오류가 남아 있지만, 필수 gate는 모두 통과합니다.
 
 ### 출력·값·표현식
 
-| 기능                             | 상태 | 구현 범위 / 남은 계약                                                                        |
-|----------------------------------|:----:|----------------------------------------------------------------------------------------------|
-| 텍스트 출력                      |  ✅  | 빈 템플릿, literal text, 공백·개행 보존                                                      |
-| `{{ ... }}` 기본 출력            |  ✅  | 문자열, 정수·소수, 음수, boolean, nil, 큰 정수                                               |
-| 배열 출력                        |  ✅  | List·Array 원소를 재귀적으로 이어 출력                                                       |
-| Hash·Range 출력                  |  ✅  | Map의 Ruby Hash 형태 문자열화, 중첩 값 표현, Range 문자열 출력과 반복 구분                   |
-| 변수·속성·인덱스 조회            |  ✅  | 환경 변수, dotted/bracket 조회, 동적 키, 중첩 조회, 음수 배열 인덱스                         |
-| 특수 조회 문법                   |  🟡  | 기본 identifier 조회만 지원; bare bracket 루트 조회, 예약어·hyphen 이름 등 문법 호환성 필요  |
-| `.size`, 배열 `.first`·`.last`   |  ✅  | String·List·Array·Map 크기, List·Array 첫/마지막 원소. 동명의 필터와는 별개                  |
-| 타입별 특수 속성                 |  🟡  | Hash `first`·`last`, 숫자·Range 등의 reference 특수 조회 동작은 미지원                       |
-| Truthiness                       |  ✅  | `false`·nil만 falsy; 0·빈 문자열·빈 배열은 truthy                                            |
-| `==`, `!=`, `empty`, `blank`     |  🟡  | 기본 값·숫자·빈 컨테이너 비교 구현; host 객체와 전용 blank 계약까지 전체 호환성은 미완료     |
-| `<`, `<=`, `>`, `>=`, `contains` |  ❌  | 관계 비교와 문자열·배열 포함 여부                                                            |
-| `and`, `or`                      |  ❌  | Liquid의 논리 체인 평가 순서와 단락 평가                                                     |
-| `(start..end)`                   |  ✅  | literal·동적 경계, 음수·빈 범위, 양 끝을 포함하는 지연 반복                                  |
-| 필터 체인                        |  ✅  | 구현된 필터를 순서대로 적용; `downcase` → `capitalize` 포함                                  |
-| 필터 인자·타입 변환              |  🟡  | 기본 positional 인자와 숫자 변환 구현; named 인자, arity, 타입별 coercion·nil 경계 조건 필요 |
-| 공백 제어                        |  ❌  | `{%-`, `-%}`, `{{-`, `-}}`의 인접 공백 제거                                                  |
+| 기능                             | 상태 | 구현 범위 / 남은 계약                                                                             |
+|----------------------------------|:----:|---------------------------------------------------------------------------------------------------|
+| 텍스트 출력                      |  ✅  | 빈 템플릿, literal text, 공백·개행 보존                                                           |
+| `{{ ... }}` 기본 출력            |  ✅  | 문자열, 정수·소수, 음수, boolean, nil, 큰 정수                                                    |
+| 배열 출력                        |  ✅  | List·Array 원소를 재귀적으로 이어 출력                                                            |
+| Hash·Range 출력                  |  ✅  | Map의 Ruby Hash 형태 문자열화, 중첩 값 표현, Range 문자열 출력과 반복 구분                        |
+| 변수·속성·인덱스 조회            |  ✅  | 환경 변수, dotted/bracket 조회, 동적 키, 중첩 조회, 음수 배열 인덱스                              |
+| 특수 조회 문법                   |  🟡  | identifier·hyphen·후행 `?` 이름 조회 지원; bare bracket 루트 조회·예약어 등 전체 문법 호환성 필요 |
+| `.size`, 배열 `.first`·`.last`   |  ✅  | String·List·Array·Map 크기, List·Array 첫/마지막 원소. 동명의 필터와는 별개                       |
+| 타입별 특수 속성                 |  🟡  | Hash `first`·`last`, 숫자·Range 등의 reference 특수 조회 동작은 미지원                            |
+| Truthiness                       |  ✅  | `false`·nil만 falsy; 0·빈 문자열·빈 배열은 truthy                                                 |
+| `==`, `!=`, `empty`, `blank`     |  🟡  | 기본 값·숫자·빈 컨테이너 비교 구현; host 객체와 전용 blank 계약까지 전체 호환성은 미완료          |
+| `<`, `<=`, `>`, `>=`, `contains` |  ❌  | 관계 비교와 문자열·배열 포함 여부                                                                 |
+| `and`, `or`                      |  ❌  | Liquid의 논리 체인 평가 순서와 단락 평가                                                          |
+| `(start..end)`                   |  ✅  | literal·동적 경계, 음수·빈 범위, 양 끝을 포함하는 지연 반복                                       |
+| 필터 체인                        |  ✅  | 구현된 필터를 순서대로 적용; `downcase` → `capitalize` 포함                                       |
+| 필터 인자·타입 변환              |  🟡  | 기본 positional 인자와 숫자 변환 구현; named 인자, arity, 타입별 coercion·nil 경계 조건 필요      |
+| 공백 제어                        |  ❌  | `{%-`, `-%}`, `{{-`, `-}}`의 인접 공백 제거                                                       |
 
 Hash는 Map의 순서를 유지해 `{"key"=>"value", "items"=>[1, nil]}` 형태로 출력합니다.
 Hash 안의 배열은 대괄호·구분자를 유지하며, 직접 출력하는 List·Array는 기존처럼 원소를 이어 붙입니다.
@@ -89,30 +91,30 @@ Map inspection에 진입하지 않는 순환 List·Array의 직접 출력도 보
 
 ### 태그·제어 흐름
 
-| 태그 / 기능                 | 상태 | 구현 범위 / 남은 계약                                                           |
-|-----------------------------|:----:|---------------------------------------------------------------------------------|
-| `if`·`elsif`·`else`·`endif` |  ✅  | 기본 분기와 중첩 블록; 논리·관계 연산 확장은 위 표현식 표 참고                  |
-| `for`·`else`·`endfor`       |  ✅  | List·Array·Map·Iterable·Range·표준 SequenceDrop 반복, 빈 컬렉션·범위의 else     |
-| `forloop`                   |  ✅  | `index`, `index0`, `rindex`, `rindex0`, `first`, `last`, `length`, `parentloop` |
-| `for` 옵션                  |  ✅  | `limit`, `offset`, `offset: continue`, `reversed`, 선택 구간 기준 metadata      |
-| `assign`                    |  ✅  | 값·필터 결과 대입, 덮어쓰기, 분기·반복 안 대입 유지 및 loop scope 우선 조회     |
-| `capture`·`endcapture`      |  ❌  | 출력 캡처, 변수 저장, 캡처 결과와 scope·자원 제한                               |
-| `unless`·`endunless`        |  ❌  | 역조건 분기                                                                     |
-| `case`·`when`·`endcase`     |  ❌  | 값 비교, 다중 후보, else                                                        |
-| `break`                     |  ❌  | 가장 안쪽 반복 중단 및 중첩 블록·partial 경계의 전파                            |
-| `continue`                  |  ❌  | 반복 건너뛰기 및 중첩 블록·partial 경계의 전파                                  |
-| `cycle`                     |  ❌  | named·unnamed 그룹과 호출별 카운터 상태                                         |
-| `increment`                 |  ❌  | 일반 assign 변수와 구분되는 카운터                                              |
-| `decrement`                 |  ❌  | 감소 카운터                                                                     |
-| `tablerow`·`endtablerow`    |  ❌  | `cols`·`limit`·`offset`, HTML 행·셀 출력, `tablerowloop`, interrupt 처리        |
-| `raw`·`endraw`              |  ❌  | 내부 Liquid 소스를 해석하지 않고 출력                                           |
-| `comment`·`endcomment`      |  ❌  | 블록 주석과 delimiter·오류 처리                                                 |
-| Inline comment `#`          |  ❌  | inline 주석 문법과 `liquid` 블록 안의 주석                                      |
-| `doc`·`enddoc`              |  ❌  | 문서 블록 무출력, delimiter 및 중첩·미종료 오류                                 |
-| `echo`                      |  ❌  | 태그 안의 표현식 출력                                                           |
-| `liquid`                    |  ❌  | 줄 단위 태그 프로그램과 중첩 제어 흐름                                          |
-| `include`                   |  ❌  | 공유 scope, 인자·`with`·`for`·alias, 동적 이름, 상태·interrupt 공유             |
-| `render`                    |  ❌  | 격리 scope, 인자·`with`·`for`·alias, 반복 metadata, 상태·interrupt 격리         |
+| 태그 / 기능                 | 상태 | 구현 범위 / 남은 계약                                                                    |
+|-----------------------------|:----:|------------------------------------------------------------------------------------------|
+| `if`·`elsif`·`else`·`endif` |  ✅  | 기본 분기와 중첩 블록; 논리·관계 연산 확장은 위 표현식 표 참고                           |
+| `for`·`else`·`endfor`       |  ✅  | List·Array·Map·Iterable·Range·표준 SequenceDrop 반복, 빈 컬렉션·범위의 else              |
+| `forloop`                   |  ✅  | `index`, `index0`, `rindex`, `rindex0`, `first`, `last`, `length`, `parentloop`          |
+| `for` 옵션                  |  ✅  | `limit`, `offset`, `offset: continue`, `reversed`, 선택 구간 기준 metadata               |
+| `assign`                    |  ✅  | 값·필터 결과 대입, 덮어쓰기, 분기·반복 안 대입 유지 및 loop scope 우선 조회              |
+| `capture`·`endcapture`      |  ✅  | 본문 출력의 문자열 저장, 중첩 캡처, assign 공유·loop scope 우선 조회; 자원 제한은 미지원 |
+| `unless`·`endunless`        |  ❌  | 역조건 분기                                                                              |
+| `case`·`when`·`endcase`     |  ❌  | 값 비교, 다중 후보, else                                                                 |
+| `break`                     |  ❌  | 가장 안쪽 반복 중단 및 중첩 블록·partial 경계의 전파                                     |
+| `continue`                  |  ❌  | 반복 건너뛰기 및 중첩 블록·partial 경계의 전파                                           |
+| `cycle`                     |  ❌  | named·unnamed 그룹과 호출별 카운터 상태                                                  |
+| `increment`                 |  ❌  | 일반 assign 변수와 구분되는 카운터                                                       |
+| `decrement`                 |  ❌  | 감소 카운터                                                                              |
+| `tablerow`·`endtablerow`    |  ❌  | `cols`·`limit`·`offset`, HTML 행·셀 출력, `tablerowloop`, interrupt 처리                 |
+| `raw`·`endraw`              |  ❌  | 내부 Liquid 소스를 해석하지 않고 출력                                                    |
+| `comment`·`endcomment`      |  ❌  | 블록 주석과 delimiter·오류 처리                                                          |
+| Inline comment `#`          |  ❌  | inline 주석 문법과 `liquid` 블록 안의 주석                                               |
+| `doc`·`enddoc`              |  ❌  | 문서 블록 무출력, delimiter 및 중첩·미종료 오류                                          |
+| `echo`                      |  ❌  | 태그 안의 표현식 출력                                                                    |
+| `liquid`                    |  ❌  | 줄 단위 태그 프로그램과 중첩 제어 흐름                                                   |
+| `include`                   |  ❌  | 공유 scope, 인자·`with`·`for`·alias, 동적 이름, 상태·interrupt 공유                      |
+| `render`                    |  ❌  | 격리 scope, 인자·`with`·`for`·alias, 반복 metadata, 상태·interrupt 격리                  |
 
 `assign`은 RHS 표현식을 평가한 뒤 render별 대입 저장소에 값을 저장하며, 자체 출력은 없습니다.
 값·dotted/bracket 조회·Range·지원 필터 체인을 사용할 수 있고, 빈 RHS는 nil 대입입니다.
@@ -132,9 +134,28 @@ Drop RHS는 대입 시 `toLiquid()` 변환 결과를 저장합니다. 변환 후
 
 각 Kotlin `render()` 호출은 새 컨텍스트를 만들므로 대입 상태가 호출 사이에 유지되지 않습니다.
 이는 같은 Ruby `Liquid::Template` 객체를 재사용할 때 유지되는 assigns와 구분되는 Kotlin API 계약입니다.
-`capture`·partial 간 scope, 예약어·hyphen 이름 등 전체 변수 문법, assign score·자원 제한은 아직 지원 범위 밖입니다.
+partial 간 scope, 예약어 등 전체 변수 문법, assign score·자원 제한은 아직 지원 범위 밖입니다.
 assign 회귀 테스트 66개와 관련 Basics spec 17개를 검증하며,
 해당 17개는 `conformance/required-specs.txt`의 필수 gate에 포함합니다.
+
+`capture`는 본문을 별도 버퍼에 즉시 렌더링한 뒤, 성공한 결과 문자열을 assign과 같은 render별 저장소에 저장합니다.
+태그 자체는 출력하지 않으며, 중첩 capture는 독립적인 버퍼를 사용합니다.
+빈 본문도 nil이 아닌 빈 문자열을 저장하고, 숫자·boolean·Drop 등은 일반 출력 semantics로 문자열화합니다.
+공백·개행·Unicode·출력된 Liquid 형태의 텍스트를 보존하며, 결과 문자열을 다시 파싱하지 않습니다.
+캡처 결과가 사용되지 않아도 본문을 실행하며, 오류는 본문의 행 정보와 함께 전파됩니다.
+
+capture는 새 scope를 만들지 않습니다. 본문의 assign·중첩 capture 및 loop continuation 상태는 같은 컨텍스트를 공유합니다.
+대상 값은 본문 렌더가 완료된 뒤에 덮어쓰므로 본문에서 기존 값을 읽거나 같은 이름으로 누적할 수 있습니다.
+loop 변수와 같은 이름에 캡처하면 loop 안에서는 scoped 변수가 우선하고, 종료 뒤에는 캡처한 문자열이 보입니다.
+호출자의 environment Map은 변경하지 않으며, 캡처와 본문 대입 상태는 render 호출 사이에 유지되지 않습니다.
+
+strict2 대상은 단일 identifier이며, hyphen·후행 `?`·예약어 이름도 허용합니다.
+예약어 이름에 저장하더라도 `{{ true }}`·`{{ nil }}` 등의 literal 표현식 의미는 바뀌지 않습니다.
+대상 path·대입식·필터·후행 토큰, 블록 미종료·종료 태그 불일치·고아 `endcapture`는 parse 오류입니다.
+`CaptureTest`, `CaptureScopeTest`, `CaptureSyntaxTest`의 42개 테스트와 관련 Basics spec 5개를 검증하며,
+해당 5개는 `required-specs.txt`의 필수 gate에 포함합니다.
+별도 미지원 기능인 `strip_newlines`·`newline_to_br`·`liquid`·`tablerow`·자원 제한이 필요한 결합 spec은 추가하지 않습니다.
+partial scope·공백 제어·자원 제한은 여전히 미지원이며, 캡처 버퍼의 크기나 중첩 깊이를 제한하지 않습니다.
 
 `for`는 0-based `offset`부터 `limit`개를 선택한 뒤, `reversed`이면 선택 구간만 역순으로 반복합니다.
 `reversed`는 컬렉션 표현식 바로 뒤에 둡니다. `limit:`·`offset:`의 순서는 자유이며 comma 구분도 허용합니다.
@@ -227,7 +248,7 @@ Shopify 필터의 세부 범위는 다음과 같습니다. 기록에 등장하�
 | 기능                             | 상태 | 구현 범위 / 남은 계약                                                                                    |
 |----------------------------------|:----:|----------------------------------------------------------------------------------------------------------|
 | 환경과 반복 scope                |  ✅  | render 환경 조회, 반복 변수·`forloop`의 push/pop, 바깥 변수 복원                                         |
-| 전체 scope 모델                  |  🟡  | render별 assign 유지 구현; capture, static environments, include 공유·render 격리, 전체 registers 필요   |
+| 전체 scope 모델                  |  🟡  | render별 assign·capture 유지 구현; static environments, include 공유·render 격리, 전체 registers 필요    |
 | 템플릿 filesystem                |  ❌  | bridge의 nonempty `filesystem`, partial 조회·이름·경로·없는 템플릿 오류                                  |
 | Partial 재귀                     |  ❌  | 중첩 include/render, 재귀 깊이 제한과 오류 전파                                                          |
 | 자원 제한                        |  ❌  | render/assign/output 제한, partial 간 누적 score, range iteration accounting                             |
@@ -282,16 +303,16 @@ Ruby 전용·Shopify 전용·선택적 확장을 미지원으로 표시한 것�
 기능 구현 상태와 suite 전체 검증 상태를 구분합니다. `all`은 default suite만 선택하며 capability 제외도 유지합니다.
 `parser_errors`와 benchmark suite는 별도 선택해야 합니다.
 
-| Suite                           | Default | 주요 범위                                                     | 현재 검증 상태                                         |
-|---------------------------------|:-------:|---------------------------------------------------------------|--------------------------------------------------------|
-| `basics`                        |   예    | 기본 문법·필터·Drop·scope·partial·오류·제한                   | 🟡 현재 선택 범위에 실패·오류가 있음; 필수 gate만 통과 |
-| `liquid_ruby`                   |   예    | reference 구현의 세부 동작; Ruby 전용 조건은 개별 spec에 지정 | ⚪ suite 전체 미검증                                   |
-| `liquid_ruby_lax`               |   예    | lax 문법·legacy 동작                                          | ⚪ `lax_parsing` 미지원으로 suite 제외                 |
-| `parser_errors`                 | 아니오  | `strict2`의 잘못된 문법·오류 메시지·행 위치                   | ⚪ 별도 suite 전체 미검증                              |
-| `shopify_production_recordings` |   예    | production 기록과 inline errors                               | ⚪ `inline_errors` 미지원으로 suite 제외               |
-| `shopify_theme_dawn`            |   예    | Dawn theme 통합                                               | ⚪ Shopify tags·objects·filters 미지원으로 suite 제외  |
-| `partials`                      | 아니오  | partial-heavy cold artifact/load benchmark matrix             | ⚪ benchmark suite 미검증                              |
-| `benchmarks`                    | 아니오  | storefront·theme·dynamic partial·liquid 프로그램 성능         | ⚪ benchmark suite 미검증                              |
+| Suite                           | Default | 주요 범위                                                     | 현재 검증 상태                                        |
+|---------------------------------|:-------:|---------------------------------------------------------------|-------------------------------------------------------|
+| `basics`                        |   예    | 기본 문법·필터·Drop·scope·partial·오류·제한                   | 🟡 전체 선택 범위 실패·오류; 필수 gate 132개 통과     |
+| `liquid_ruby`                   |   예    | reference 구현의 세부 동작; Ruby 전용 조건은 개별 spec에 지정 | ⚪ suite 전체 미검증                                  |
+| `liquid_ruby_lax`               |   예    | lax 문법·legacy 동작                                          | ⚪ `lax_parsing` 미지원으로 suite 제외                |
+| `parser_errors`                 | 아니오  | `strict2`의 잘못된 문법·오류 메시지·행 위치                   | ⚪ 별도 suite 전체 미검증                             |
+| `shopify_production_recordings` |   예    | production 기록과 inline errors                               | ⚪ `inline_errors` 미지원으로 suite 제외              |
+| `shopify_theme_dawn`            |   예    | Dawn theme 통합                                               | ⚪ Shopify tags·objects·filters 미지원으로 suite 제외 |
+| `partials`                      | 아니오  | partial-heavy cold artifact/load benchmark matrix             | ⚪ benchmark suite 미검증                             |
+| `benchmarks`                    | 아니오  | storefront·theme·dynamic partial·liquid 프로그램 성능         | ⚪ benchmark suite 미검증                             |
 
 ### 기능 추가 시 갱신 순서
 
@@ -299,6 +320,7 @@ Ruby 전용·Shopify 전용·선택적 확장을 미지원으로 표시한 것�
 2. 관련 suite의 보고서를 재생성합니다. 기존 검사가 놓치는 경계 조건은 직접 실행하거나 동작 회귀 테스트로 확인합니다.
 3. 현재 gate의 `basics`에서 통과한 관련 대표 spec을 `conformance/required-specs.txt`에 추가합니다.
    다른 suite를 필수화할 때는 현재 `basics`로 고정된 gate의 suite 선택도 확장해야 합니다.
+   구현 전 acceptance 검사를 준비하는 경우 실패·오류 spec도 목표로 추가하고, 현재 실패 이유를 명시합니다.
 4. `check liquidSpecTest`로 회귀를 확인합니다. 새 capability·mode를 지원하면 `conformance/adapter.rb`의 제외·mode 선언도 갱신합니다.
 5. 이 표의 상태·검증 수치와 지원 설명을 갱신합니다. 표의 ✅나 통과 숫자만으로 전체 계약의 완료를 판단하지 않습니다.
 
@@ -410,6 +432,7 @@ Drop 값의 truthiness는 Liquid 규칙을 따릅니다. `false`와 `null`만 fa
 - `(start..end)` 범위
 - `if`/`elsif`/`else`, `for`/`else`와 `limit`/`offset`/`offset: continue`/`reversed`, `==`/`!=`, `empty`/`blank` 비교
 - `assign` 값·필터 결과 대입
+- `capture`/`endcapture` 본문 출력의 문자열 저장과 중첩 캡처
 - `upcase`/`downcase`/`capitalize`/`plus`/`minus`/`times`/`divided_by`/`modulo`/`abs` 필터
 
 이 목록은 Liquid 전체 문법을 지원한다는 의미가 아닙니다.

@@ -101,6 +101,14 @@ scope_for_shadows_outer_variable
 scope_assign_inside_modifies_outer
 scope_nested_for_each_has_own_scope
 
+# Capture output, expression rendering, logic, and shared assignment scope.
+# All five basics specs verified by liquidSpecReport; unrelated filters/liquid/limits excluded.
+capture_basic
+capture_with_variables
+capture_with_logic
+scope_capture_variables_persist
+scope_capture_sees_outer
+
 # Portable standard drops (basics/drops.yml).
 drop_boolean_true_renders
 drop_boolean_false_renders

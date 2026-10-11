@@ -54,6 +54,7 @@ internal fun tokenizeExpression(
     expression: String,
     startLine: Int,
     lexemes: MutableList<String>? = null,
+    keywordsAsIdentifiers: Boolean = false,
 ): List<Token> {
     val tokens = mutableListOf<Token>()
     var i = 0
@@ -130,7 +131,8 @@ internal fun tokenizeExpression(
                 i = end
             }
             c == '-' || c.isDigit() -> i = parseNumber(expression, i, tokens, line)
-            c.isLetter() || c == '_' -> i = parseIdentifier(expression, i, tokens, line)
+            c.isLetter() || c == '_' ->
+                i = parseIdentifier(expression, i, tokens, line, keywordsAsIdentifiers)
             else -> throw LiquidParseException("Unexpected character '$c'", line)
         }
         if (lexemes != null && !c.isWhitespace()) lexemes.add(expression.substring(start, i))
@@ -202,11 +204,19 @@ private fun parseIdentifier(
     start: Int,
     tokens: MutableList<Token>,
     line: Int,
+    keywordsAsIdentifiers: Boolean,
 ): Int {
     var i = start
     val n = expression.length
-    while (i < n && (expression[i].isLetterOrDigit() || expression[i] == '_')) {
+    while (
+        i < n && (expression[i].isLetterOrDigit() || expression[i] == '_' || expression[i] == '-')
+    ) {
         i++
+    }
+    if (i < n && expression[i] == '?') i++
+    if (keywordsAsIdentifiers) {
+        tokens.add(TIdentifier(expression.substring(start, i), line))
+        return i
     }
     when (val name = expression.substring(start, i)) {
         "true" -> tokens.add(TBoolean(true, line))

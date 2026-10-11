@@ -6,6 +6,7 @@ private val IF_BRANCH_TERMINATORS = setOf("else", "elsif", "endif")
 private val IF_END_TERMINATORS = setOf("endif")
 private val FOR_BRANCH_TERMINATORS = setOf("else", "endfor")
 private val FOR_END_TERMINATORS = setOf("endfor")
+private val CAPTURE_END_TERMINATORS = setOf("endcapture")
 
 internal fun parseTemplate(segments: List<Segment>): RootNode {
     val parser = TemplateParser(segments)
@@ -49,6 +50,7 @@ private class TemplateParser(private val segments: List<Segment>) {
                         "if" -> children.add(parseIf())
                         "for" -> children.add(parseFor())
                         "assign" -> children.add(parseAssign())
+                        "capture" -> children.add(parseCapture())
                         else ->
                             throw LiquidParseException(
                                 "Unknown tag '${segment.name}'",
@@ -190,6 +192,30 @@ private class TemplateParser(private val segments: List<Segment>) {
         parser.expect(TEof(0))
 
         return AssignNode(name, expression, assignTag.line)
+    }
+
+    private fun parseCapture(): CaptureNode {
+        val captureTag = segments[position++] as TagSegment
+        val content = captureTag.content
+        val nameEnd = content.indexOfFirst { it.isWhitespace() }
+        if (nameEnd < 0) {
+            throw LiquidParseException("Expected variable in 'capture' tag", captureTag.line)
+        }
+        val tokens =
+            tokenizeExpression(
+                content.substring(nameEnd),
+                captureTag.line,
+                keywordsAsIdentifiers = true,
+            )
+        val parser = ExpressionParser(tokens)
+        val name = parser.consumeIdentifier()
+        parser.expect(TEof(0))
+        val children = parseBlock(CAPTURE_END_TERMINATORS)
+        if (position >= segments.size) {
+            throw LiquidParseException("Unclosed 'capture'", captureTag.line)
+        }
+        expectTerminator("endcapture")
+        return CaptureNode(name, children, captureTag.line)
     }
 
     private fun parseTagExpression(tag: TagSegment): ExpressionNode {
