@@ -44,3 +44,5 @@ internal data class TEmpty(val line: Int) : Token
 internal data class TBlank(val line: Int) : Token
 
 internal data class TEof(val line: Int) : Token
+
+internal data class TAssign(val line: Int) : Token

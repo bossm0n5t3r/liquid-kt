@@ -48,6 +48,7 @@ private class TemplateParser(private val segments: List<Segment>) {
                     when (segment.name) {
                         "if" -> children.add(parseIf())
                         "for" -> children.add(parseFor())
+                        "assign" -> children.add(parseAssign())
                         else ->
                             throw LiquidParseException(
                                 "Unknown tag '${segment.name}'",
@@ -167,6 +168,28 @@ private class TemplateParser(private val segments: List<Segment>) {
             elseChildren,
             forTag.line,
         )
+    }
+
+    private fun parseAssign(): AssignNode {
+        val assignTag = segments[position++] as TagSegment
+        val content = assignTag.content
+        val nameEnd = content.indexOfFirst { it.isWhitespace() }
+        if (nameEnd < 0) {
+            throw LiquidParseException("Expected variable in 'assign' tag", assignTag.line)
+        }
+        val rest = content.substring(nameEnd)
+        if (rest.isBlank()) {
+            throw LiquidParseException("Expected variable in 'assign' tag", assignTag.line)
+        }
+        val tokens = tokenizeExpression(rest, assignTag.line)
+        val parser = ExpressionParser(tokens)
+
+        val name = parser.consumeIdentifier()
+        parser.expect(TAssign(0))
+        val expression = parser.parseAssignExpression()
+        parser.expect(TEof(0))
+
+        return AssignNode(name, expression, assignTag.line)
     }
 
     private fun parseTagExpression(tag: TagSegment): ExpressionNode {

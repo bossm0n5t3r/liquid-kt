@@ -81,6 +81,26 @@ forloop_length_with_offset
 forloop_length_offset_continue
 for_literal_range_reversed_offset_limit_keeps_metadata
 
+# Assign values, filters, dynamic lookups, nil overwrite, and loop scope persistence.
+# Related basics specs verified by liquidSpecReport.
+assign_string
+assign_integer
+assign_boolean_true
+assign_boolean_false
+assign_from_variable
+assign_overwrites
+assign_produces_no_output
+assign_with_filter
+assign_from_dotted_variable
+assign_from_dotted_with_filter
+property_bracket_variable
+nil_assignment_vs_undefined
+scope_assign_inside_for_persists
+scope_outer_variable_visible_in_for
+scope_for_shadows_outer_variable
+scope_assign_inside_modifies_outer
+scope_nested_for_each_has_own_scope
+
 # Portable standard drops (basics/drops.yml).
 drop_boolean_true_renders
 drop_boolean_false_renders

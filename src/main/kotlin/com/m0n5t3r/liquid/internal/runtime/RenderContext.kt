@@ -5,6 +5,7 @@ import java.math.BigInteger
 internal class RenderContext(private val environment: Map<String, Any?>) {
     private val scopes = mutableListOf<Map<String, Any?>>()
     private val loopOffsets = mutableMapOf<String, BigInteger>()
+    private val assignments = mutableMapOf<String, Any?>()
 
     fun loopOffset(key: String): BigInteger = loopOffsets[key] ?: BigInteger.ZERO
 
@@ -12,11 +13,16 @@ internal class RenderContext(private val environment: Map<String, Any?>) {
         loopOffsets[key] = offset
     }
 
+    fun assign(name: String, value: Any?) {
+        assignments[name] = value
+    }
+
     fun get(name: String): Any? {
         for (index in scopes.indices.reversed()) {
             val scope = scopes[index]
             if (scope.containsKey(name)) return scope[name]
         }
+        if (assignments.containsKey(name)) return assignments[name]
         return environment[name]
     }
 

@@ -71,3 +71,9 @@ internal data class ForNode(
     val elseChildren: List<Node>,
     val line: Int,
 ) : Node
+
+internal data class AssignNode(
+    val name: String,
+    val expression: ExpressionNode,
+    val line: Int,
+) : Node

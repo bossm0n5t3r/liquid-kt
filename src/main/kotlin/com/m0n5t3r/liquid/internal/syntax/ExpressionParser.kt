@@ -47,22 +47,42 @@ internal class ExpressionParser(private val tokens: List<Token>) {
         return advance()
     }
 
-    internal fun parseExpression(): ExpressionNode {
-        var node = parseComparison()
+    internal fun parseExpression(): ExpressionNode =
+        parseFilterChain(parseComparison(), assignment = false)
+
+    internal fun parseAssignExpression(): ExpressionNode {
+        return if (current() is TEof) NilLiteral
+        else parseFilterChain(parsePrimary(assignment = true), assignment = true)
+    }
+
+    private fun parseFilterChain(
+        initial: ExpressionNode,
+        assignment: Boolean,
+    ): ExpressionNode {
+        var node = initial
+
         while (match(TPipe::class)) {
             val pipeLine = tokenLine(tokens[position - 1])
             val filterName = consumeIdentifier()
             val arguments = mutableListOf<ExpressionNode>()
             if (match(TColon::class)) {
-                arguments.add(parseComparison())
-                while (match(TComma::class)) {
-                    arguments.add(parseComparison())
+                if (!assignment || !endOfFilterArguments()) {
+                    arguments.add(parseFilterArgument(assignment))
+                    while (match(TComma::class)) {
+                        if (assignment && endOfFilterArguments()) break
+                        arguments.add(parseFilterArgument(assignment))
+                    }
                 }
             }
             node = FilterExpression(node, filterName, arguments, pipeLine)
         }
         return node
     }
+
+    private fun parseFilterArgument(assignment: Boolean): ExpressionNode =
+        if (assignment) parsePrimary(assignment = true) else parseComparison()
+
+    private fun endOfFilterArguments(): Boolean = current() is TPipe || current() is TEof
 
     private fun parseComparison(): ExpressionNode {
         var node = parsePrimary()
@@ -73,7 +93,7 @@ internal class ExpressionParser(private val tokens: List<Token>) {
         return node
     }
 
-    private fun parsePrimary(): ExpressionNode {
+    private fun parsePrimary(assignment: Boolean = false): ExpressionNode {
         return when (val token = current()) {
             is TString -> {
                 advance()
@@ -97,27 +117,27 @@ internal class ExpressionParser(private val tokens: List<Token>) {
             }
             is TEmpty -> {
                 advance()
-                EmptyLiteral
+                if (assignment) StringLiteral("") else EmptyLiteral
             }
             is TBlank -> {
                 advance()
-                BlankLiteral
+                if (assignment) StringLiteral("") else BlankLiteral
             }
             is TOpenParenthesis -> {
                 advance()
-                val start = parseRangeBound()
+                val start = parseRangeBound(assignment)
                 expect(TRange(0))
-                val end = parseRangeBound()
+                val end = parseRangeBound(assignment)
                 expect(TCloseParenthesis(0))
                 RangeExpression(start, end, token.line)
             }
-            is TIdentifier -> parseVariable()
+            is TIdentifier -> parseVariable(assignment)
             else ->
                 throw LiquidParseException("Unexpected token ${tokenName(token)}", tokenLine(token))
         }
     }
 
-    private fun parseRangeBound(): ExpressionNode {
+    private fun parseRangeBound(assignment: Boolean): ExpressionNode {
         val token = current()
         if (
             token !is TString &&
@@ -133,10 +153,10 @@ internal class ExpressionParser(private val tokens: List<Token>) {
                 tokenLine(token),
             )
         }
-        return parsePrimary()
+        return parsePrimary(assignment)
     }
 
-    private fun parseVariable(): Variable {
+    private fun parseVariable(assignment: Boolean): Variable {
         val firstToken = current() as TIdentifier
         advance()
         if (current() !is TDot && current() !is TOpenBracket) {
@@ -149,7 +169,7 @@ internal class ExpressionParser(private val tokens: List<Token>) {
                     path.add(StringLiteral(consumeIdentifier()))
                 }
                 match(TOpenBracket::class) -> {
-                    val key = parseComparison()
+                    val key = if (assignment) parsePrimary(assignment = true) else parseComparison()
                     expect(TCloseBracket(0))
                     path.add(key)
                 }
@@ -194,6 +214,7 @@ private fun tokenName(token: Token): String {
         is TEqualEqual -> "'=='"
         is TNotEqual -> "'!='"
         is TEof -> "end of expression"
+        is TAssign -> "'='"
     }
 }
 
@@ -219,5 +240,6 @@ private fun tokenLine(token: Token): Int {
         is TEqualEqual -> token.line
         is TNotEqual -> token.line
         is TEof -> token.line
+        is TAssign -> token.line
     }
 }

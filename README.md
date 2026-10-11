@@ -26,9 +26,9 @@ upstream의 [구현 가이드](https://github.com/Shopify/liquid-spec/tree/84bf2
 
 | 검사               | 선택 범위                                               | Passed | Failed | Errors |
 |--------------------|---------------------------------------------------------|-------:|-------:|-------:|
-| `test`             | Kotlin 단위·회귀 테스트                                 |    216 |      0 |      0 |
-| `liquidSpecTest`   | `required-specs.txt`의 필수 검사                        |    110 |      0 |      0 |
-| `liquidSpecReport` | `basics`, `strict2`, `raise`, 현재 capability 제외 적용 |    345 |    245 |    303 |
+| `test`             | Kotlin 단위·회귀 테스트                                 |    282 |      0 |      0 |
+| `liquidSpecTest`   | `required-specs.txt`의 필수 검사                        |    127 |      0 |      0 |
+| `liquidSpecReport` | `basics`, `strict2`, `raise`, 현재 capability 제외 적용 |    362 |    247 |    284 |
 
 `full.json`이라는 이름은 모든 suite·mode·capability를 검사했다는 뜻이 아닙니다.
 Report task의 `BUILD SUCCESSFUL`도 호환성 전체 통과를 뜻하지 않습니다.
@@ -95,7 +95,7 @@ Map inspection에 진입하지 않는 순환 List·Array의 직접 출력도 보
 | `for`·`else`·`endfor`       |  ✅  | List·Array·Map·Iterable·Range·표준 SequenceDrop 반복, 빈 컬렉션·범위의 else     |
 | `forloop`                   |  ✅  | `index`, `index0`, `rindex`, `rindex0`, `first`, `last`, `length`, `parentloop` |
 | `for` 옵션                  |  ✅  | `limit`, `offset`, `offset: continue`, `reversed`, 선택 구간 기준 metadata      |
-| `assign`                    |  ❌  | 값·필터 결과 대입, 덮어쓰기, scope별 유지·가시성                                |
+| `assign`                    |  ✅  | 값·필터 결과 대입, 덮어쓰기, 분기·반복 안 대입 유지 및 loop scope 우선 조회     |
 | `capture`·`endcapture`      |  ❌  | 출력 캡처, 변수 저장, 캡처 결과와 scope·자원 제한                               |
 | `unless`·`endunless`        |  ❌  | 역조건 분기                                                                     |
 | `case`·`when`·`endcase`     |  ❌  | 값 비교, 다중 후보, else                                                        |
@@ -113,6 +113,28 @@ Map inspection에 진입하지 않는 순환 List·Array의 직접 출력도 보
 | `liquid`                    |  ❌  | 줄 단위 태그 프로그램과 중첩 제어 흐름                                          |
 | `include`                   |  ❌  | 공유 scope, 인자·`with`·`for`·alias, 동적 이름, 상태·interrupt 공유             |
 | `render`                    |  ❌  | 격리 scope, 인자·`with`·`for`·alias, 반복 metadata, 상태·interrupt 격리         |
+
+`assign`은 RHS 표현식을 평가한 뒤 render별 대입 저장소에 값을 저장하며, 자체 출력은 없습니다.
+값·dotted/bracket 조회·Range·지원 필터 체인을 사용할 수 있고, 빈 RHS는 nil 대입입니다.
+RHS의 `empty`·`blank`는 비교용 sentinel이 아니라 빈 문자열 값으로 저장합니다.
+RHS의 최상위와 중첩 bracket 키에서 비교식은 허용하지 않습니다.
+필터의 마지막 comma와 인자 없는 colon은 EOF 또는 다음 필터 앞에서 허용하며,
+인자가 필요한 필터의 빈 인자 목록은 parse 오류가 아니라 render 시 arity 오류입니다.
+
+조회 우선순위는 안쪽 loop scope → 대입 저장소 → 호출자의 environment입니다.
+nil 대입도 기존 값을 가리고, 대입은 호출자의 Map을 변경하지 않습니다.
+`if`·`elsif`·`else` 및 중첩 `for` 안의 대입은 loop scope가 아닌 render 대입 저장소에 남습니다.
+loop 변수와 같은 이름에 대입하면 본문에서는 loop 변수가 우선하고, loop 종료 뒤에는 대입한 값이 보입니다.
+List·Array·Map·Range·Drop을 문자열로 바꾸거나 복사해서 저장하지 않으므로 이후 조회·반복 계약과 객체 공유를 유지합니다.
+Drop RHS는 대입 시 `toLiquid()` 변환 결과를 저장합니다. 변환 후에도 Drop이면 객체를 유지하며,
+대입 자체는 `toLiquidValue()`를 호출하지 않습니다. 변환 오류·순환 변환은 값이 사용되지 않아도 render 오류입니다.
+필터 결과는 대입 시 평가하므로 원본 변수 이름을 다시 대입해도 저장된 결과를 다시 계산하지 않습니다.
+
+각 Kotlin `render()` 호출은 새 컨텍스트를 만들므로 대입 상태가 호출 사이에 유지되지 않습니다.
+이는 같은 Ruby `Liquid::Template` 객체를 재사용할 때 유지되는 assigns와 구분되는 Kotlin API 계약입니다.
+`capture`·partial 간 scope, 예약어·hyphen 이름 등 전체 변수 문법, assign score·자원 제한은 아직 지원 범위 밖입니다.
+assign 회귀 테스트 66개와 관련 Basics spec 17개를 검증하며,
+해당 17개는 `conformance/required-specs.txt`의 필수 gate에 포함합니다.
 
 `for`는 0-based `offset`부터 `limit`개를 선택한 뒤, `reversed`이면 선택 구간만 역순으로 반복합니다.
 `reversed`는 컬렉션 표현식 바로 뒤에 둡니다. `limit:`·`offset:`의 순서는 자유이며 comma 구분도 허용합니다.
@@ -205,7 +227,7 @@ Shopify 필터의 세부 범위는 다음과 같습니다. 기록에 등장하�
 | 기능                             | 상태 | 구현 범위 / 남은 계약                                                                                    |
 |----------------------------------|:----:|----------------------------------------------------------------------------------------------------------|
 | 환경과 반복 scope                |  ✅  | render 환경 조회, 반복 변수·`forloop`의 push/pop, 바깥 변수 복원                                         |
-| 전체 scope 모델                  |  🟡  | assign/capture의 유지, static environments, include 공유·render 격리, registers 상태 관리 필요           |
+| 전체 scope 모델                  |  🟡  | render별 assign 유지 구현; capture, static environments, include 공유·render 격리, 전체 registers 필요   |
 | 템플릿 filesystem                |  ❌  | bridge의 nonempty `filesystem`, partial 조회·이름·경로·없는 템플릿 오류                                  |
 | Partial 재귀                     |  ❌  | 중첩 include/render, 재귀 깊이 제한과 오류 전파                                                          |
 | 자원 제한                        |  ❌  | render/assign/output 제한, partial 간 누적 score, range iteration accounting                             |
@@ -387,6 +409,7 @@ Drop 값의 truthiness는 Liquid 규칙을 따릅니다. `false`와 `null`만 fa
 - dotted/bracket 조회
 - `(start..end)` 범위
 - `if`/`elsif`/`else`, `for`/`else`와 `limit`/`offset`/`offset: continue`/`reversed`, `==`/`!=`, `empty`/`blank` 비교
+- `assign` 값·필터 결과 대입
 - `upcase`/`downcase`/`capitalize`/`plus`/`minus`/`times`/`divided_by`/`modulo`/`abs` 필터
 
 이 목록은 Liquid 전체 문법을 지원한다는 의미가 아닙니다.

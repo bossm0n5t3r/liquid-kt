@@ -4,6 +4,7 @@ import com.m0n5t3r.liquid.LiquidDrop
 import com.m0n5t3r.liquid.internal.runtime.drop.ForLoopDrop
 import com.m0n5t3r.liquid.internal.runtime.drop.convertDrop
 import com.m0n5t3r.liquid.internal.runtime.drop.liquidValue
+import com.m0n5t3r.liquid.internal.syntax.AssignNode
 import com.m0n5t3r.liquid.internal.syntax.ExpressionNode
 import com.m0n5t3r.liquid.internal.syntax.ForNode
 import com.m0n5t3r.liquid.internal.syntax.IfNode
@@ -32,6 +33,17 @@ private fun StringBuilder.renderNodes(nodes: List<Node>, context: RenderContext)
                 )
             }
             is ForNode -> renderLoop(node, context)
+            is AssignNode -> {
+                val value =
+                    atLine(node.line) {
+                        convertDrop(
+                            evaluate(node.expression, context),
+                            node.line,
+                            materialize = false,
+                        )
+                    }
+                context.assign(node.name, value)
+            }
         }
     }
 }

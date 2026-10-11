@@ -110,7 +110,8 @@ internal fun tokenizeExpression(
                     tokens.add(TEqualEqual(line))
                     i += 2
                 } else {
-                    throw LiquidParseException("Unexpected character '='", line)
+                    tokens.add(TAssign(line))
+                    i++
                 }
             }
             c == '!' -> {
