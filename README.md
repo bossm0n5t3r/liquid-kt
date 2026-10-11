@@ -26,13 +26,13 @@ upstream의 [구현 가이드](https://github.com/Shopify/liquid-spec/tree/84bf2
 
 | 검사               | 선택 범위                                               | Passed | Failed | Errors |
 |--------------------|---------------------------------------------------------|-------:|-------:|-------:|
-| `test`             | Kotlin 단위·회귀 테스트                                 |    324 |      0 |      0 |
-| `liquidSpecTest`   | `required-specs.txt`의 필수 검사                        |    132 |      0 |      0 |
-| `liquidSpecReport` | `basics`, `strict2`, `raise`, 현재 capability 제외 적용 |    367 |    249 |    277 |
+| `test`             | Kotlin 단위·회귀 테스트                                 |    356 |      0 |      0 |
+| `liquidSpecTest`   | `required-specs.txt`의 필수 검사                        |    141 |      0 |      0 |
+| `liquidSpecReport` | `basics`, `strict2`, `raise`, 현재 capability 제외 적용 |    376 |    249 |    268 |
 
 `full.json`이라는 이름은 모든 suite·mode·capability를 검사했다는 뜻이 아닙니다.
 Report task의 `BUILD SUCCESSFUL`도 호환성 전체 통과를 뜻하지 않습니다.
-capture 회귀 테스트 42개와 관련 필수 Basics spec 5개를 포함합니다.
+capture 회귀 테스트 42개·필수 Basics spec 5개와 unless 회귀 테스트 32개·관련 필수 Basics spec 9개를 포함합니다.
 전체 리포트에는 미지원 필터·태그 등의 실패·오류가 남아 있지만, 필수 gate는 모두 통과합니다.
 
 ### 출력·값·표현식
@@ -99,7 +99,7 @@ Map inspection에 진입하지 않는 순환 List·Array의 직접 출력도 보
 | `for` 옵션                  |  ✅  | `limit`, `offset`, `offset: continue`, `reversed`, 선택 구간 기준 metadata               |
 | `assign`                    |  ✅  | 값·필터 결과 대입, 덮어쓰기, 분기·반복 안 대입 유지 및 loop scope 우선 조회              |
 | `capture`·`endcapture`      |  ✅  | 본문 출력의 문자열 저장, 중첩 캡처, assign 공유·loop scope 우선 조회; 자원 제한은 미지원 |
-| `unless`·`endunless`        |  ❌  | 역조건 분기                                                                              |
+| `unless`·`endunless`        |  ✅  | 첫 조건의 역분기, 일반 `elsif`·`else`, 중첩 블록; 조건식 확장은 위 표현식 표 참고        |
 | `case`·`when`·`endcase`     |  ❌  | 값 비교, 다중 후보, else                                                                 |
 | `break`                     |  ❌  | 가장 안쪽 반복 중단 및 중첩 블록·partial 경계의 전파                                     |
 | `continue`                  |  ❌  | 반복 건너뛰기 및 중첩 블록·partial 경계의 전파                                           |
@@ -116,6 +116,19 @@ Map inspection에 진입하지 않는 순환 List·Array의 직접 출력도 보
 | `include`                   |  ❌  | 공유 scope, 인자·`with`·`for`·alias, 동적 이름, 상태·interrupt 공유                      |
 | `render`                    |  ❌  | 격리 scope, 인자·`with`·`for`·alias, 반복 metadata, 상태·interrupt 격리                  |
 
+`unless`는 첫 조건이 falsy일 때 본문을 실행합니다. `false`·nil·미정의 변수만 falsy이며,
+0·빈 문자열·빈 배열·빈 Hash는 truthy이므로 본문을 건너뜁니다.
+첫 조건이 truthy이면 `elsif`를 순서대로 일반 조건으로 평가하며, 첫 truthy 분기 또는 `else`를 실행합니다.
+선택한 분기 뒤의 조건과 선택하지 않은 본문은 평가하지 않습니다.
+
+새 scope를 만들지 않으므로 분기의 assign·capture 결과와 loop continuation은 같은 render 안에 유지합니다.
+중첩 if·unless·for·capture는 각자의 종료 태그로 닫으며, 잘못된 조건·미종료·종료 태그 불일치는 parse 오류입니다.
+실행하지 않는 분기의 문법도 compile 시 검사하고, 실행 중 조건·본문 오류는 해당 소스 행 정보를 유지합니다.
+if·unless·elsif의 다중 행 조건도 parse 오류의 실제 토큰 행을 보존합니다.
+`UnlessTest`, `UnlessScopeTest`, `UnlessSyntaxTest`의 32개 테스트와 관련 Basics spec 9개를 검증하며,
+해당 9개는 `conformance/required-specs.txt`의 필수 gate에 포함합니다.
+조건식 지원 범위는 현재 if와 같습니다. 논리·관계 연산, break·continue, partial·공백 제어·자원 제한은 별도 미지원 기능입니다.
+
 `assign`은 RHS 표현식을 평가한 뒤 render별 대입 저장소에 값을 저장하며, 자체 출력은 없습니다.
 값·dotted/bracket 조회·Range·지원 필터 체인을 사용할 수 있고, 빈 RHS는 nil 대입입니다.
 RHS의 `empty`·`blank`는 비교용 sentinel이 아니라 빈 문자열 값으로 저장합니다.
@@ -125,7 +138,7 @@ RHS의 최상위와 중첩 bracket 키에서 비교식은 허용하지 않습니
 
 조회 우선순위는 안쪽 loop scope → 대입 저장소 → 호출자의 environment입니다.
 nil 대입도 기존 값을 가리고, 대입은 호출자의 Map을 변경하지 않습니다.
-`if`·`elsif`·`else` 및 중첩 `for` 안의 대입은 loop scope가 아닌 render 대입 저장소에 남습니다.
+`if`·`unless`의 본문·`elsif`·`else` 및 중첩 `for` 안의 대입은 loop scope가 아닌 render 대입 저장소에 남습니다.
 loop 변수와 같은 이름에 대입하면 본문에서는 loop 변수가 우선하고, loop 종료 뒤에는 대입한 값이 보입니다.
 List·Array·Map·Range·Drop을 문자열로 바꾸거나 복사해서 저장하지 않으므로 이후 조회·반복 계약과 객체 공유를 유지합니다.
 Drop RHS는 대입 시 `toLiquid()` 변환 결과를 저장합니다. 변환 후에도 Drop이면 객체를 유지하며,
@@ -305,7 +318,7 @@ Ruby 전용·Shopify 전용·선택적 확장을 미지원으로 표시한 것�
 
 | Suite                           | Default | 주요 범위                                                     | 현재 검증 상태                                        |
 |---------------------------------|:-------:|---------------------------------------------------------------|-------------------------------------------------------|
-| `basics`                        |   예    | 기본 문법·필터·Drop·scope·partial·오류·제한                   | 🟡 전체 선택 범위 실패·오류; 필수 gate 132개 통과     |
+| `basics`                        |   예    | 기본 문법·필터·Drop·scope·partial·오류·제한                   | 🟡 전체 선택 범위 실패·오류; 필수 gate 141개 통과     |
 | `liquid_ruby`                   |   예    | reference 구현의 세부 동작; Ruby 전용 조건은 개별 spec에 지정 | ⚪ suite 전체 미검증                                  |
 | `liquid_ruby_lax`               |   예    | lax 문법·legacy 동작                                          | ⚪ `lax_parsing` 미지원으로 suite 제외                |
 | `parser_errors`                 | 아니오  | `strict2`의 잘못된 문법·오류 메시지·행 위치                   | ⚪ 별도 suite 전체 미검증                             |
@@ -430,7 +443,8 @@ Drop 값의 truthiness는 Liquid 규칙을 따릅니다. `false`와 `null`만 fa
 
 - dotted/bracket 조회
 - `(start..end)` 범위
-- `if`/`elsif`/`else`, `for`/`else`와 `limit`/`offset`/`offset: continue`/`reversed`, `==`/`!=`, `empty`/`blank` 비교
+- `if`/`unless`와 `elsif`/`else`, `for`/`else`와 `limit`/`offset`/`offset: continue`/`reversed`, `==`/`!=`, `empty`/
+  `blank` 비교
 - `assign` 값·필터 결과 대입
 - `capture`/`endcapture` 본문 출력의 문자열 저장과 중첩 캡처
 - `upcase`/`downcase`/`capitalize`/`plus`/`minus`/`times`/`divided_by`/`modulo`/`abs` 필터

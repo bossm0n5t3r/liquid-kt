@@ -4,6 +4,8 @@ import com.m0n5t3r.liquid.LiquidParseException
 
 private val IF_BRANCH_TERMINATORS = setOf("else", "elsif", "endif")
 private val IF_END_TERMINATORS = setOf("endif")
+private val UNLESS_BRANCH_TERMINATORS = setOf("else", "elsif", "endunless")
+private val UNLESS_END_TERMINATORS = setOf("endunless")
 private val FOR_BRANCH_TERMINATORS = setOf("else", "endfor")
 private val FOR_END_TERMINATORS = setOf("endfor")
 private val CAPTURE_END_TERMINATORS = setOf("endcapture")
@@ -48,6 +50,7 @@ private class TemplateParser(private val segments: List<Segment>) {
                     }
                     when (segment.name) {
                         "if" -> children.add(parseIf())
+                        "unless" -> children.add(parseIf("endunless", negateFirst = true))
                         "for" -> children.add(parseFor())
                         "assign" -> children.add(parseAssign())
                         "capture" -> children.add(parseCapture())
@@ -63,34 +66,43 @@ private class TemplateParser(private val segments: List<Segment>) {
         return children
     }
 
-    private fun parseIf(): IfNode {
+    private fun parseIf(endName: String = "endif", negateFirst: Boolean = false): IfNode {
         val ifTag = segments[position] as TagSegment
         val condition = parseTagExpression(ifTag)
         position++
-        val thenChildren = parseBlock(IF_BRANCH_TERMINATORS)
+        val unless = endName == "endunless"
+        val thenChildren =
+            parseBlock(if (unless) UNLESS_BRANCH_TERMINATORS else IF_BRANCH_TERMINATORS)
         if (position >= segments.size) {
             throw LiquidParseException("Unclosed '${ifTag.name}'", ifTag.line)
         }
         val endTag = segments[position] as TagSegment
         val elseChildren =
             when (endTag.name) {
-                "elsif" -> listOf(parseIf())
+                "elsif" -> listOf(parseIf(endName))
                 "else" -> {
                     position++
-                    val block = parseBlock(IF_END_TERMINATORS)
+                    val block =
+                        parseBlock(if (unless) UNLESS_END_TERMINATORS else IF_END_TERMINATORS)
                     if (position >= segments.size) {
                         throw LiquidParseException("Unclosed '${ifTag.name}'", ifTag.line)
                     }
-                    expectTerminator("endif")
+                    expectTerminator(endName)
                     block
                 }
-                "endif" -> {
+                endName -> {
                     position++
                     emptyList()
                 }
                 else -> throw LiquidParseException("Unexpected '${endTag.name}'", endTag.line)
             }
-        return IfNode(condition, thenChildren, elseChildren, ifTag.line)
+        // Lower unless to the existing conditional AST; only its first condition is negated.
+        return IfNode(
+            condition,
+            if (negateFirst) elseChildren else thenChildren,
+            if (negateFirst) thenChildren else elseChildren,
+            ifTag.line,
+        )
     }
 
     private fun parseFor(): ForNode {
@@ -224,7 +236,7 @@ private class TemplateParser(private val segments: List<Segment>) {
         if (nameEnd < 0) {
             throw LiquidParseException("Expected expression in '${tag.name}' tag", tag.line)
         }
-        val rest = content.substring(nameEnd + 1).trimStart()
+        val rest = content.substring(nameEnd)
         if (rest.isEmpty()) {
             throw LiquidParseException("Expected expression in '${tag.name}' tag", tag.line)
         }

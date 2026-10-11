@@ -109,6 +109,18 @@ capture_with_logic
 scope_capture_variables_persist
 scope_capture_sees_outer
 
+# Unless truthiness, nil, variable paths, empty guards, and loop separator logic.
+# Related basics specs verified by liquidSpecReport.
+unless_basic
+unless_true
+nil_unless
+unless_variable
+unless_dotted_variable
+unless_empty_guard
+unless_empty_guard_blocks_output
+truthiness_in_unless
+forloop_last
+
 # Portable standard drops (basics/drops.yml).
 drop_boolean_true_renders
 drop_boolean_false_renders
