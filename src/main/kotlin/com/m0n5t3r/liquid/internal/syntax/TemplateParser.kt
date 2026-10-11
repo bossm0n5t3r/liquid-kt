@@ -30,8 +30,7 @@ private class TemplateParser(private val segments: List<Segment>) {
     private fun parseBlock(terminators: Set<String>): List<Node> {
         val children = mutableListOf<Node>()
         while (position < segments.size) {
-            val segment = segments[position]
-            when (segment) {
+            when (val segment = segments[position]) {
                 is TextSegment -> {
                     children.add(TextNode(segment.text))
                     position++
@@ -140,8 +139,8 @@ private class TemplateParser(private val segments: List<Segment>) {
             throw LiquidParseException("Unclosed 'for'", forTag.line)
         }
         val elseChildren =
-            when {
-                (segments[position] as TagSegment).name == "else" -> {
+            when ((segments[position] as TagSegment).name) {
+                "else" -> {
                     position++
                     val block = parseBlock(FOR_END_TERMINATORS)
                     if (position >= segments.size) {
@@ -150,7 +149,7 @@ private class TemplateParser(private val segments: List<Segment>) {
                     expectTerminator("endfor")
                     block
                 }
-                (segments[position] as TagSegment).name == "endfor" -> {
+                "endfor" -> {
                     position++
                     emptyList()
                 }
