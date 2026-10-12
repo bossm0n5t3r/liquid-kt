@@ -130,6 +130,19 @@ case_multiple_values
 case_string
 case_dotted_variable
 
+# Break/continue: all ten related basics specs passing in liquidSpecReport.
+# Comparison/logical operators, liquid, partials, and tablerow remain separate features.
+for_break
+for_continue
+break_propagates_through_if
+continue_propagates_through_if
+break_propagates_through_case
+break_affects_innermost_loop_only
+continue_affects_innermost_loop_only
+break_outside_loop_stops_rendering
+continue_outside_loop_stops_rendering
+break_in_if_outside_loop
+
 # Portable standard drops (basics/drops.yml).
 drop_boolean_true_renders
 drop_boolean_false_renders

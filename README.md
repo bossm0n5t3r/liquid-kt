@@ -26,14 +26,15 @@ upstream의 [구현 가이드](https://github.com/Shopify/liquid-spec/tree/84bf2
 
 | 검사               | 선택 범위                                               | Passed | Failed | Errors |
 |--------------------|---------------------------------------------------------|-------:|-------:|-------:|
-| `test`             | Kotlin 단위·회귀 테스트                                 |    395 |      0 |      0 |
-| `liquidSpecTest`   | `required-specs.txt`의 필수 검사                        |    147 |      0 |      0 |
-| `liquidSpecReport` | `basics`, `strict2`, `raise`, 현재 capability 제외 적용 |    382 |    249 |    262 |
+| `test`             | Kotlin 단위·회귀 테스트                                 |    463 |      0 |      0 |
+| `liquidSpecTest`   | `required-specs.txt`의 필수 검사                        |    157 |      0 |      0 |
+| `liquidSpecReport` | `basics`, `strict2`, `raise`, 현재 capability 제외 적용 |    392 |    249 |    252 |
 
 `full.json`이라는 이름은 모든 suite·mode·capability를 검사했다는 뜻이 아닙니다.
 Report task의 `BUILD SUCCESSFUL`도 호환성 전체 통과를 뜻하지 않습니다.
 capture 회귀 테스트 42개·필수 Basics spec 5개와 unless 회귀 테스트 32개·관련 필수 Basics spec 9개를 포함합니다.
 case 회귀 테스트 39개·관련 필수 Basics spec 6개도 포함합니다.
+break·continue 회귀 테스트 68개·관련 필수 Basics spec 10개도 포함합니다.
 전체 리포트에는 미지원 필터·태그 등의 실패·오류가 남아 있지만, 필수 gate는 모두 통과합니다.
 
 ### 출력·값·표현식
@@ -102,8 +103,8 @@ Map inspection에 진입하지 않는 순환 List·Array의 직접 출력도 보
 | `capture`·`endcapture`      |  ✅  | 본문 출력의 문자열 저장, 중첩 캡처, assign 공유·loop scope 우선 조회; 자원 제한은 미지원 |
 | `unless`·`endunless`        |  ✅  | 첫 조건의 역분기, 일반 `elsif`·`else`, 중첩 블록; 조건식 확장은 위 표현식 표 참고        |
 | `case`·`when`·`endcase`     |  ✅  | 값 비교, comma·`or` 다중 후보, 모든 일치 후보별 본문 실행, else·중첩·공유 scope          |
-| `break`                     |  ❌  | 가장 안쪽 반복 중단 및 중첩 블록·partial 경계의 전파                                     |
-| `continue`                  |  ❌  | 반복 건너뛰기 및 중첩 블록·partial 경계의 전파                                           |
+| `break`                     |  ✅  | 가장 안쪽 for 중단, 중첩 블록 전파, 반복 밖 렌더링 중단; partial·tablerow는 미지원       |
+| `continue`                  |  ✅  | 현재 for iteration의 나머지 생략, 중첩 블록 전파; partial·tablerow는 미지원              |
 | `cycle`                     |  ❌  | named·unnamed 그룹과 호출별 카운터 상태                                                  |
 | `increment`                 |  ❌  | 일반 assign 변수와 구분되는 카운터                                                       |
 | `decrement`                 |  ❌  | 감소 카운터                                                                              |
@@ -116,6 +117,27 @@ Map inspection에 진입하지 않는 순환 List·Array의 직접 출력도 보
 | `liquid`                    |  ❌  | 줄 단위 태그 프로그램과 중첩 제어 흐름                                                   |
 | `include`                   |  ❌  | 공유 scope, 인자·`with`·`for`·alias, 동적 이름, 상태·interrupt 공유                      |
 | `render`                    |  ❌  | 격리 scope, 인자·`with`·`for`·alias, 반복 metadata, 상태·interrupt 격리                  |
+
+`break`·`continue`는 자체 출력 없이 interrupt를 남깁니다. 본문은 텍스트를 제외한 태그·출력 표현식 실행 뒤 pending interrupt를 확인해
+나머지 출력·대입·표현식 평가를 생략하고, if·unless·capture 등의 바깥 블록으로 전파합니다.
+`for`는 각 iteration의 metadata를 진행한 뒤 interrupt 하나를 소비합니다.
+break는 가장 안쪽 반복을 종료하고, continue는 다음 원소로 진행하며 바깥 반복에는 전파하지 않습니다.
+빈 `for`의 `else`에는 소비할 iteration이 없으므로 interrupt가 바깥 반복이나 root까지 전파됩니다.
+반복 밖의 interrupt는 오류가 아니라 남은 템플릿 렌더링 중단이며, 각 render 호출에서 상태를 초기화합니다.
+태그의 후행 내용은 reference와 같이 무시하되, 실행하지 않을 뒤쪽 본문의 문법도 compile 시 검사합니다.
+
+capture 안에서 중단하면 그때까지의 문자열을 저장한 뒤 interrupt를 전파합니다.
+case는 reference처럼 interrupt가 있어도 이후 후보를 계속 비교합니다. 일치한 본문의 선행 텍스트는 그대로 출력하고,
+첫 태그·출력 표현식 실행 뒤 pending interrupt를 확인합니다. 예를 들어 이전 일치 분기가 break를 남긴 뒤
+`A{{ 2 }}B`인 다음 일치 분기를 실행하면 `A2`까지 출력합니다.
+여러 일치 본문이 남긴 interrupt는 stack에 쌓이며 반복에서 하나씩 소비합니다.
+`offset: continue`의 위치는 실제 실행한 iteration 수가 아니라 원래 선택 구간 끝을 유지합니다.
+관련 Basics spec 10개를 리포트에서 확인해 `conformance/required-specs.txt`의 필수 gate에 추가했습니다.
+`InterruptTest` 59개·`InterruptSyntaxTest` 9개는 중첩 분기·반복·capture, case interrupt stack,
+빈 반복 else 전파, 선택 구간 metadata·continuation, 큰 Range, scope 복원·render 재사용 및 문법 검사를 다룹니다.
+`break_propagates_through_nested_if`·`break_propagates_through_unless`·`break_outer_loop_pattern`은
+아직 미지원인 관계·논리 연산이 필요하므로 gate에서 제외합니다.
+include/render의 partial 전파·격리, tablerow·liquid 결합 동작은 해당 태그 구현 전까지 검증 범위 밖입니다.
 
 `case`는 각 `when` 후보를 순서대로 `==` semantics로 비교합니다. comma·`or`를 섞어 여러 후보를 지정할 수 있습니다.
 첫 일치에서 멈추지 않으며, 같은 분기의 중복 후보도 일치할 때마다 본문을 다시 실행합니다.
@@ -134,7 +156,7 @@ case 대상과 when 후보는 literal·변수·dotted/bracket 조회·Range를 �
 endcase의 후행 내용은 reference와 같이 무시하며, 표현식·본문 오류는 해당 소스 행을 유지합니다.
 `CaseTest`, `CaseScopeTest`, `CaseSyntaxTest`의 39개 회귀 테스트를 검증합니다.
 관련 Basics spec 6개를 `conformance/required-specs.txt`의 필수 gate에 포함합니다.
-`break`·`continue`·`liquid`·partial·공백 제어·자원 제한을 요구하는 결합 기능은 여전히 미지원입니다.
+`liquid`·partial·공백 제어·자원 제한을 요구하는 결합 기능은 여전히 미지원입니다.
 
 `unless`는 첫 조건이 falsy일 때 본문을 실행합니다. `false`·nil·미정의 변수만 falsy이며,
 0·빈 문자열·빈 배열·빈 Hash는 truthy이므로 본문을 건너뜁니다.
@@ -147,7 +169,7 @@ endcase의 후행 내용은 reference와 같이 무시하며, 표현식·본문 
 if·unless·elsif의 다중 행 조건도 parse 오류의 실제 토큰 행을 보존합니다.
 `UnlessTest`, `UnlessScopeTest`, `UnlessSyntaxTest`의 32개 테스트와 관련 Basics spec 9개를 검증하며,
 해당 9개는 `conformance/required-specs.txt`의 필수 gate에 포함합니다.
-조건식 지원 범위는 현재 if와 같습니다. 논리·관계 연산, break·continue, partial·공백 제어·자원 제한은 별도 미지원 기능입니다.
+조건식 지원 범위는 현재 if와 같습니다. 논리·관계 연산, partial·공백 제어·자원 제한은 별도 미지원 기능입니다.
 
 `assign`은 RHS 표현식을 평가한 뒤 render별 대입 저장소에 값을 저장하며, 자체 출력은 없습니다.
 값·dotted/bracket 조회·Range·지원 필터 체인을 사용할 수 있고, 빈 RHS는 nil 대입입니다.
@@ -338,7 +360,7 @@ Ruby 전용·Shopify 전용·선택적 확장을 미지원으로 표시한 것�
 
 | Suite                           | Default | 주요 범위                                                     | 현재 검증 상태                                        |
 |---------------------------------|:-------:|---------------------------------------------------------------|-------------------------------------------------------|
-| `basics`                        |   예    | 기본 문법·필터·Drop·scope·partial·오류·제한                   | 🟡 전체 선택 범위 실패·오류; 필수 gate 147개 통과     |
+| `basics`                        |   예    | 기본 문법·필터·Drop·scope·partial·오류·제한                   | 🟡 전체 선택 범위 실패·오류; 필수 gate 157개 통과     |
 | `liquid_ruby`                   |   예    | reference 구현의 세부 동작; Ruby 전용 조건은 개별 spec에 지정 | ⚪ suite 전체 미검증                                  |
 | `liquid_ruby_lax`               |   예    | lax 문법·legacy 동작                                          | ⚪ `lax_parsing` 미지원으로 suite 제외                |
 | `parser_errors`                 | 아니오  | `strict2`의 잘못된 문법·오류 메시지·행 위치                   | ⚪ 별도 suite 전체 미검증                             |

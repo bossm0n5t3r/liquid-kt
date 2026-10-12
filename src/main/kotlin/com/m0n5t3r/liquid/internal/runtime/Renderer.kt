@@ -10,6 +10,7 @@ import com.m0n5t3r.liquid.internal.syntax.CaseNode
 import com.m0n5t3r.liquid.internal.syntax.ExpressionNode
 import com.m0n5t3r.liquid.internal.syntax.ForNode
 import com.m0n5t3r.liquid.internal.syntax.IfNode
+import com.m0n5t3r.liquid.internal.syntax.InterruptNode
 import com.m0n5t3r.liquid.internal.syntax.Node
 import com.m0n5t3r.liquid.internal.syntax.OutputNode
 import com.m0n5t3r.liquid.internal.syntax.RootNode
@@ -23,7 +24,11 @@ internal fun render(root: RootNode, environment: Map<String, Any?>): String = bu
 private fun StringBuilder.renderNodes(nodes: List<Node>, context: RenderContext) {
     for (node in nodes) {
         when (node) {
-            is TextNode -> append(node.text)
+            is InterruptNode -> context.pushInterrupt(node)
+            is TextNode -> {
+                append(node.text)
+                continue
+            }
             is OutputNode ->
                 appendValue(atLine(node.line) { evaluate(node.expression, context) }, node.line)
             is IfNode -> {
@@ -52,6 +57,7 @@ private fun StringBuilder.renderNodes(nodes: List<Node>, context: RenderContext)
                 context.assign(node.name, captured)
             }
         }
+        if (context.hasInterrupt()) return
     }
 }
 
@@ -129,10 +135,11 @@ private fun StringBuilder.renderLoop(node: ForNode, context: RenderContext) {
                     if (node.reversed) length - BigInteger.ONE else BigInteger.ZERO
             val step = if (node.reversed) BigInteger.ONE.negate() else BigInteger.ONE
             if (length.bitLength() < Int.SIZE_BITS) {
-                repeat(length.toInt()) {
+                for (index in 0 until length.toInt()) {
                     scope[node.variable] = item
                     renderNodes(node.children, context)
                     loop.advance()
+                    if (context.popInterrupt() == InterruptNode.BREAK) break
                     item += step
                 }
             } else {
@@ -141,6 +148,7 @@ private fun StringBuilder.renderLoop(node: ForNode, context: RenderContext) {
                     scope[node.variable] = item
                     renderNodes(node.children, context)
                     loop.advance()
+                    if (context.popInterrupt() == InterruptNode.BREAK) break
                     remaining -= BigInteger.ONE
                     item += step
                 }
@@ -153,6 +161,7 @@ private fun StringBuilder.renderLoop(node: ForNode, context: RenderContext) {
                     items[if (node.reversed) first + count - index - 1 else first + index]
                 renderNodes(node.children, context)
                 loop.advance()
+                if (context.popInterrupt() == InterruptNode.BREAK) break
             }
         }
     } finally {

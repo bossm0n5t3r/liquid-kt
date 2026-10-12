@@ -9,6 +9,11 @@ internal data class TextNode(val text: String) : Node
 
 internal data class OutputNode(val expression: ExpressionNode, val line: Int) : Node
 
+internal enum class InterruptNode : Node {
+    BREAK,
+    CONTINUE,
+}
+
 internal data class RootNode(val children: List<Node>)
 
 internal sealed interface ExpressionNode

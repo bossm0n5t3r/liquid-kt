@@ -56,6 +56,14 @@ private class TemplateParser(private val segments: List<Segment>) {
                         "assign" -> children.add(parseAssign())
                         "capture" -> children.add(parseCapture())
                         "case" -> children.add(parseCase())
+                        "break",
+                        "continue" -> {
+                            children.add(
+                                if (segment.name == "break") InterruptNode.BREAK
+                                else InterruptNode.CONTINUE
+                            )
+                            position++
+                        }
                         else ->
                             throw LiquidParseException(
                                 "Unknown tag '${segment.name}'",
