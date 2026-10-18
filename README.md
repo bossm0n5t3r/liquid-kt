@@ -26,15 +26,16 @@ upstream의 [구현 가이드](https://github.com/Shopify/liquid-spec/tree/84bf2
 
 | 검사               | 선택 범위                                               | Passed | Failed | Errors |
 |--------------------|---------------------------------------------------------|-------:|-------:|-------:|
-| `test`             | Kotlin 단위·회귀 테스트                                 |    463 |      0 |      0 |
-| `liquidSpecTest`   | `required-specs.txt`의 필수 검사                        |    157 |      0 |      0 |
-| `liquidSpecReport` | `basics`, `strict2`, `raise`, 현재 capability 제외 적용 |    392 |    249 |    252 |
+| `test`             | Kotlin 단위·회귀 테스트                                 |    574 |      0 |      0 |
+| `liquidSpecTest`   | `required-specs.txt`의 필수 검사                        |    172 |      0 |      0 |
+| `liquidSpecReport` | `basics`, `strict2`, `raise`, 현재 capability 제외 적용 |    407 |    249 |    237 |
 
 `full.json`이라는 이름은 모든 suite·mode·capability를 검사했다는 뜻이 아닙니다.
 Report task의 `BUILD SUCCESSFUL`도 호환성 전체 통과를 뜻하지 않습니다.
 capture 회귀 테스트 42개·필수 Basics spec 5개와 unless 회귀 테스트 32개·관련 필수 Basics spec 9개를 포함합니다.
 case 회귀 테스트 39개·관련 필수 Basics spec 6개도 포함합니다.
 break·continue 회귀 테스트 68개·관련 필수 Basics spec 10개도 포함합니다.
+cycle 회귀 테스트 71개·increment/decrement 회귀 테스트 40개와 관련 필수 Basics spec 15개도 포함합니다.
 전체 리포트에는 미지원 필터·태그 등의 실패·오류가 남아 있지만, 필수 gate는 모두 통과합니다.
 
 ### 출력·값·표현식
@@ -105,9 +106,9 @@ Map inspection에 진입하지 않는 순환 List·Array의 직접 출력도 보
 | `case`·`when`·`endcase`     |  ✅  | 값 비교, comma·`or` 다중 후보, 모든 일치 후보별 본문 실행, else·중첩·공유 scope          |
 | `break`                     |  ✅  | 가장 안쪽 for 중단, 중첩 블록 전파, 반복 밖 렌더링 중단; partial·tablerow는 미지원       |
 | `continue`                  |  ✅  | 현재 for iteration의 나머지 생략, 중첩 블록 전파; partial·tablerow는 미지원              |
-| `cycle`                     |  ❌  | named·unnamed 그룹과 호출별 카운터 상태                                                  |
-| `increment`                 |  ❌  | 일반 assign 변수와 구분되는 카운터                                                       |
-| `decrement`                 |  ❌  | 감소 카운터                                                                              |
+| `cycle`                     |  ✅  | named 그룹 공유, literal unnamed 공유·변수 unnamed 독립, render별 순환 상태              |
+| `increment`                 |  ✅  | 증가 전 값 출력, environment 초기값·일반 조회, assign·capture와 독립된 render별 카운터   |
+| `decrement`                 |  ✅  | 감소 후 값 출력, increment와 같은 카운터 공유                                            |
 | `tablerow`·`endtablerow`    |  ❌  | `cols`·`limit`·`offset`, HTML 행·셀 출력, `tablerowloop`, interrupt 처리                 |
 | `raw`·`endraw`              |  ❌  | 내부 Liquid 소스를 해석하지 않고 출력                                                    |
 | `comment`·`endcomment`      |  ❌  | 블록 주석과 delimiter·오류 처리                                                          |
@@ -117,6 +118,37 @@ Map inspection에 진입하지 않는 순환 List·Array의 직접 출력도 보
 | `liquid`                    |  ❌  | 줄 단위 태그 프로그램과 중첩 제어 흐름                                                   |
 | `include`                   |  ❌  | 공유 scope, 인자·`with`·`for`·alias, 동적 이름, 상태·interrupt 공유                      |
 | `render`                    |  ❌  | 격리 scope, 인자·`with`·`for`·alias, 반복 metadata, 상태·interrupt 격리                  |
+
+`cycle`은 선택한 값 하나만 평가·출력한 뒤 인덱스를 진행하고 목록 끝에서 0으로 돌아갑니다.
+반복 밖에서도 사용할 수 있으며, 분기·capture·중첩 반복을 지나 같은 render 안에서 상태를 유지합니다.
+named cycle은 그룹 표현식을 호출마다 평가하고 같은 값이면 후보 목록이 달라도 인덱스를 공유합니다.
+named 그룹의 List·Array는 중첩 원소까지 구조적으로 비교하며, Map의 키·값도 같은 규칙으로 정규화합니다.
+컬렉션 키는 불변 snapshot으로 저장하므로 원본 변경이 이미 저장한 그룹의 hash·동등성을 바꾸지 않습니다.
+재귀 경로의 identity로 순환 참조를 검사하고, 발견하면 해당 cycle 태그 행의 `LiquidRenderException`을 발생시킵니다.
+같은 하위 컬렉션을 여러 경로에서 참조하는 비순환 공유 구조는 허용합니다.
+공유 그룹의 이전 인덱스가 현재 목록 범위 밖이면 아무 값도 출력하지 않고 인덱스를 0으로 초기화합니다.
+unnamed cycle은 literal 목록의 inspection 문자열이 같으면 상태를 공유합니다. 문자열의 quote·토큰 공백은 구분하지 않습니다.
+변수 조회 자체가 값 목록에 포함된 unnamed cycle은 태그별로 독립하며, 같은 태그의 반복 실행에서만 순환합니다.
+동적 Range는 별도 규칙으로, 동일한 표현식과 나머지 literal 목록이면 태그 위치가 달라도 상태를 공유합니다.
+Range 토큰 사이 공백은 무시하지만 `(s..3)`·`(s..03)`이나 서로 다른 변수 이름은 구분합니다.
+그룹 키를 만들 때 동적 Range를 평가하지 않으며, 선택된 값이 Range일 때만 경계를 평가합니다.
+명시적인 named 문자열이 implicit inspection 키와 같으면 같은 그룹입니다.
+값·그룹은 단일 값 표현식만 허용하며 필터·비교·논리식은 parse 오류입니다. 마지막 comma는 허용합니다.
+선택한 값의 출력은 기존 Kotlin host-value·Drop 출력 계약을 따릅니다.
+
+`increment`는 현재 값을 출력하고 1을 더하며, `decrement`는 먼저 1을 뺀 값을 출력합니다.
+두 태그는 같은 이름의 카운터를 공유하지만 assign·capture 저장소와는 독립입니다.
+초기값은 호출자의 environment에서 읽으며 nil·false·미정의 값은 0입니다.
+지원 정수·소수 값을 사용하고 문자열·true·Drop 등 숫자가 아닌 초기값은 태그 행의 render 오류입니다.
+정수 카운터는 `BigInteger`, 소수 카운터는 `BigDecimal`로 계산하며 기존 소수 출력 계약을 유지합니다.
+일반 조회 우선순위는 loop scope → assign·capture → 갱신된 카운터 → 원래 environment입니다.
+카운터 갱신은 호출자의 Map을 변경하지 않으며, cycle과 카운터 상태는 각 render 호출에서 초기화됩니다.
+카운터 태그의 대상은 strict2 단일 identifier이며 path·quoted 이름·후행 토큰은 parse 오류입니다.
+cycle·increment·decrement의 include 공유·render 격리는 partial 태그 미구현으로 아직 검증 범위 밖입니다.
+관련 Basics spec 15개를 리포트에서 확인해 `conformance/required-specs.txt`의 필수 gate에 추가했습니다.
+`CycleTest` 45개·`CycleSyntaxTest` 14개·`CycleGroupTest` 12개·`CounterTest` 34개·`CounterSyntaxTest` 6개로
+그룹 공유·충돌·동적 Range, 중첩 컬렉션 동등성·snapshot·순환 오류, 선택 값의 지연 평가,
+목록 길이 변경, scope·capture·interrupt, 숫자 초기값·정밀도·Long 경계, 오류·문법·행 위치와 render 재사용을 검증합니다.
 
 `break`·`continue`는 자체 출력 없이 interrupt를 남깁니다. 본문은 텍스트를 제외한 태그·출력 표현식 실행 뒤 pending interrupt를 확인해
 나머지 출력·대입·표현식 평가를 생략하고, if·unless·capture 등의 바깥 블록으로 전파합니다.
@@ -178,7 +210,7 @@ RHS의 최상위와 중첩 bracket 키에서 비교식은 허용하지 않습니
 필터의 마지막 comma와 인자 없는 colon은 EOF 또는 다음 필터 앞에서 허용하며,
 인자가 필요한 필터의 빈 인자 목록은 parse 오류가 아니라 render 시 arity 오류입니다.
 
-조회 우선순위는 안쪽 loop scope → 대입 저장소 → 호출자의 environment입니다.
+조회 우선순위는 안쪽 loop scope → 대입 저장소 → 갱신된 카운터 → 호출자의 environment입니다.
 nil 대입도 기존 값을 가리고, 대입은 호출자의 Map을 변경하지 않습니다.
 `if`·`unless`의 본문·`elsif`·`else` 및 중첩 `for` 안의 대입은 loop scope가 아닌 render 대입 저장소에 남습니다.
 loop 변수와 같은 이름에 대입하면 본문에서는 loop 변수가 우선하고, loop 종료 뒤에는 대입한 값이 보입니다.
@@ -303,7 +335,7 @@ Shopify 필터의 세부 범위는 다음과 같습니다. 기록에 등장하�
 | 기능                             | 상태 | 구현 범위 / 남은 계약                                                                                    |
 |----------------------------------|:----:|----------------------------------------------------------------------------------------------------------|
 | 환경과 반복 scope                |  ✅  | render 환경 조회, 반복 변수·`forloop`의 push/pop, 바깥 변수 복원                                         |
-| 전체 scope 모델                  |  🟡  | render별 assign·capture 유지 구현; static environments, include 공유·render 격리, 전체 registers 필요    |
+| 전체 scope 모델                  |  🟡  | render별 assign·capture·카운터·cycle 유지; static environments, partial scope·전체 registers 필요        |
 | 템플릿 filesystem                |  ❌  | bridge의 nonempty `filesystem`, partial 조회·이름·경로·없는 템플릿 오류                                  |
 | Partial 재귀                     |  ❌  | 중첩 include/render, 재귀 깊이 제한과 오류 전파                                                          |
 | 자원 제한                        |  ❌  | render/assign/output 제한, partial 간 누적 score, range iteration accounting                             |
@@ -360,7 +392,7 @@ Ruby 전용·Shopify 전용·선택적 확장을 미지원으로 표시한 것�
 
 | Suite                           | Default | 주요 범위                                                     | 현재 검증 상태                                        |
 |---------------------------------|:-------:|---------------------------------------------------------------|-------------------------------------------------------|
-| `basics`                        |   예    | 기본 문법·필터·Drop·scope·partial·오류·제한                   | 🟡 전체 선택 범위 실패·오류; 필수 gate 157개 통과     |
+| `basics`                        |   예    | 기본 문법·필터·Drop·scope·partial·오류·제한                   | 🟡 전체 선택 범위 실패·오류; 필수 gate 172개 통과     |
 | `liquid_ruby`                   |   예    | reference 구현의 세부 동작; Ruby 전용 조건은 개별 spec에 지정 | ⚪ suite 전체 미검증                                  |
 | `liquid_ruby_lax`               |   예    | lax 문법·legacy 동작                                          | ⚪ `lax_parsing` 미지원으로 suite 제외                |
 | `parser_errors`                 | 아니오  | `strict2`의 잘못된 문법·오류 메시지·행 위치                   | ⚪ 별도 suite 전체 미검증                             |

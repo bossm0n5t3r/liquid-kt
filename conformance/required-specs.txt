@@ -143,6 +143,24 @@ break_outside_loop_stops_rendering
 continue_outside_loop_stops_rendering
 break_in_if_outside_loop
 
+# Stateful tags: all fifteen related basics specs verified by liquidSpecReport.
+# Partial state sharing/isolation remains outside the supported tag set.
+cycle_basic
+cycle_three_values
+cycle_named
+cycle_counter_persists_across_loops
+cycle_counter_persists_outside_loop
+cycle_named_with_variable
+cycle_named_different_variable_values
+cycle_unnamed_literals_share_counter
+cycle_unnamed_variables_independent_counters
+cycle_unnamed_variable_in_loop
+cycle_unnamed_same_literal_different_locations
+cycle_items_from_output
+increment_basic
+decrement_basic
+increment_independent
+
 # Portable standard drops (basics/drops.yml).
 drop_boolean_true_renders
 drop_boolean_false_renders

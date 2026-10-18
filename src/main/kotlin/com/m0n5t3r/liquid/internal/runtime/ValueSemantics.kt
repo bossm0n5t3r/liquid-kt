@@ -120,6 +120,10 @@ private fun StringBuilder.appendScalarBody(value: Any, line: Int) {
     }
 }
 
+internal fun inspectList(values: List<Any?>, line: Int): String = buildString {
+    appendListInspect(values, line, IdentityHashMap())
+}
+
 private fun StringBuilder.appendInspectValue(
     value: Any?,
     line: Int,

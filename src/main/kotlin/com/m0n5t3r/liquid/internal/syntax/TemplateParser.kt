@@ -56,6 +56,9 @@ private class TemplateParser(private val segments: List<Segment>) {
                         "assign" -> children.add(parseAssign())
                         "capture" -> children.add(parseCapture())
                         "case" -> children.add(parseCase())
+                        "cycle" -> children.add(parseCycle())
+                        "increment",
+                        "decrement" -> children.add(parseCounter())
                         "break",
                         "continue" -> {
                             children.add(
@@ -238,6 +241,48 @@ private class TemplateParser(private val segments: List<Segment>) {
         }
         expectTerminator("endcapture")
         return CaptureNode(name, children, captureTag.line)
+    }
+
+    private fun parseCounter(): CounterNode {
+        val tag = segments[position++] as TagSegment
+        val nameEnd = tag.content.indexOfFirst { it.isWhitespace() }
+        val rest = if (nameEnd < 0) "" else tag.content.substring(nameEnd)
+        val parser =
+            ExpressionParser(tokenizeExpression(rest, tag.line, keywordsAsIdentifiers = true))
+        val name = parser.consumeIdentifier()
+        parser.expect(TEof(0))
+        return CounterNode(name, tag.name == "decrement", tag.line)
+    }
+
+    private fun parseCycle(): CycleNode {
+        val tag = segments[position++] as TagSegment
+        val nameEnd = tag.content.indexOfFirst { it.isWhitespace() }
+        val rest = if (nameEnd < 0) "" else tag.content.substring(nameEnd)
+        val lexemes = mutableListOf<String>()
+        val parser = ExpressionParser(tokenizeExpression(rest, tag.line, lexemes))
+        val first = parser.parseValueExpression()
+        val firstEnd = parser.position
+        val group = if (parser.match(TColon::class)) first else null
+        val values = mutableListOf<ExpressionNode>()
+        val dynamicRanges = mutableMapOf<Int, String>()
+        fun addValue(value: ExpressionNode, start: Int, end: Int) {
+            if (value is RangeExpression && (value.start is Variable || value.end is Variable)) {
+                dynamicRanges[values.size] = lexemes.subList(start, end).joinToString("")
+            }
+            values.add(value)
+        }
+        if (group == null) addValue(first, 0, firstEnd)
+        else {
+            val start = parser.position
+            addValue(parser.parseValueExpression(), start, parser.position)
+        }
+        while (parser.match(TComma::class)) {
+            if (parser.match(TEof::class)) return CycleNode(group, values, tag.line, dynamicRanges)
+            val start = parser.position
+            addValue(parser.parseValueExpression(), start, parser.position)
+        }
+        parser.expect(TEof(0))
+        return CycleNode(group, values, tag.line, dynamicRanges)
     }
 
     private fun parseCase(): CaseNode {

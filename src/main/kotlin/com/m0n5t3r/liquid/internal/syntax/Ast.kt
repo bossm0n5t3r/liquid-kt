@@ -101,3 +101,17 @@ internal data class CaptureNode(
     val children: List<Node>,
     val line: Int,
 ) : Node
+
+// Identity is significant for unnamed cycles containing dynamic expressions.
+internal class CycleNode(
+    val group: ExpressionNode?,
+    val values: List<ExpressionNode>,
+    val line: Int,
+    val dynamicRanges: Map<Int, String> = emptyMap(),
+) : Node
+
+internal data class CounterNode(
+    val name: String,
+    val decrement: Boolean,
+    val line: Int,
+) : Node
