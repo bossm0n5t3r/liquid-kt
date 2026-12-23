@@ -58,7 +58,7 @@ private fun jsonPrimitiveToValue(primitive: JsonPrimitive): Any {
     if (content == "true") return true
     if (content == "false") return false
     return if (content.any { it == '.' || it == 'e' || it == 'E' }) {
-        content.toBigDecimal()
+        content.toDouble()
     } else {
         content.toLongOrNull() ?: content.toBigInteger()
     }

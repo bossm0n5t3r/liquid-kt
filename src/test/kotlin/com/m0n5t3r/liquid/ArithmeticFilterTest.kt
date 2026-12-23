@@ -33,6 +33,42 @@ class ArithmeticFilterTest {
     }
 
     @Test
+    fun `binary floats use shortest decimal digits and keep large fractions plain`() {
+        val template = LiquidTemplate.compile("{{ value }}")
+        val cases =
+            listOf(
+                0.0001 to "0.0001",
+                0.00001 to "1.0e-05",
+                0.00001f to "1.0e-05",
+                3.0e15 to "3.0e+15",
+                3000000000000000.5 to "3000000000000000.5",
+                1.2345678901234568e165 to "1.2345678901234568e+165",
+                1.0e23 to "1.0e+23",
+                Double.MIN_VALUE to "5.0e-324",
+                Float.MIN_VALUE to "1.0e-45",
+            )
+        for ((value, expected) in cases) {
+            assertEquals(expected, template.render(mapOf("value" to value)))
+        }
+    }
+
+    @Test
+    fun `binary float output keeps negative zero and writes nonfinite values`() {
+        val template = LiquidTemplate.compile("{{ value }}")
+        val cases =
+            listOf(
+                -0.0 to "-0.0",
+                -0.0f to "-0.0",
+                Double.NaN to "NaN",
+                Float.POSITIVE_INFINITY to "Infinity",
+                Double.NEGATIVE_INFINITY to "-Infinity",
+            )
+        for ((value, expected) in cases) {
+            assertEquals(expected, template.render(mapOf("value" to value)))
+        }
+    }
+
+    @Test
     fun `arithmetic chains apply operations in order`() {
         assertEquals(
             "3",

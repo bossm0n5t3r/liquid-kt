@@ -5,6 +5,8 @@ import com.m0n5t3r.liquid.LiquidRenderException
 import com.m0n5t3r.liquid.internal.runtime.drop.liquidValue
 import java.math.BigDecimal
 import java.math.BigInteger
+import java.math.MathContext
+import java.math.RoundingMode
 import java.util.IdentityHashMap
 import kotlin.math.abs
 
@@ -211,14 +213,8 @@ private fun StringBuilder.appendScalarBody(value: Any, line: Int) {
         is BigInteger -> append(value)
         is DecimalLiteralValue -> appendRubyFloat(value.decimal)
         is BigDecimal -> appendPlainDecimal(value.stripTrailingZeros())
-        is Double -> {
-            if (!value.isFinite()) throw LiquidRenderException("Non-finite number", line)
-            appendRubyFloat(value.toString())
-        }
-        is Float -> {
-            if (!value.isFinite()) throw LiquidRenderException("Non-finite number", line)
-            appendRubyFloat(value.toString())
-        }
+        is Double -> appendRubyFloat(value)
+        is Float -> appendRubyFloat(value)
         else ->
             throw LiquidRenderException(
                 "Unsupported output type: ${value::class.java.name}",
@@ -232,11 +228,72 @@ private fun StringBuilder.appendPlainDecimal(normalized: BigDecimal) {
     if (normalized.scale() <= 0) append(".0")
 }
 
-private fun StringBuilder.appendRubyFloat(text: String) =
-    appendRubyFloat(BigDecimal(text), negativeZero = text.startsWith('-'))
+private const val RUBY_FLOAT_PLAIN_INTEGER_DIGITS = 15
+private const val DOUBLE_ROUND_TRIP_DIGITS = 17
+private const val FLOAT_ROUND_TRIP_DIGITS = 9
 
-/** Ruby's `Float#to_s` uses plain notation for zero and `0.0001 <= abs(value) < 1e15`. */
-private fun StringBuilder.appendRubyFloat(decimal: BigDecimal, negativeZero: Boolean = false) {
+private fun StringBuilder.appendRubyFloat(value: Double) {
+    if (!value.isFinite()) {
+        append(value)
+        return
+    }
+    val decimal =
+        shortestDecimal(BigDecimal(value), DOUBLE_ROUND_TRIP_DIGITS) { it.toDouble() == value }
+    appendRubyFloat(
+        decimal,
+        negativeZero = value.toRawBits() == Long.MIN_VALUE,
+        keepLargeFractionsPlain = true,
+    )
+}
+
+private fun StringBuilder.appendRubyFloat(value: Float) {
+    if (!value.isFinite()) {
+        append(value)
+        return
+    }
+    val decimal =
+        shortestDecimal(BigDecimal(value.toDouble()), FLOAT_ROUND_TRIP_DIGITS) {
+            it.toFloat() == value
+        }
+    appendRubyFloat(
+        decimal,
+        negativeZero = value.toRawBits() == Int.MIN_VALUE,
+        keepLargeFractionsPlain = true,
+    )
+}
+
+private inline fun shortestDecimal(
+    exact: BigDecimal,
+    maxDigits: Int,
+    roundTrips: (BigDecimal) -> Boolean,
+): BigDecimal {
+    var shortest = exact.stripTrailingZeros()
+    var minPrecision = 1
+    var maxPrecision = minOf(shortest.precision() - 1, maxDigits)
+    while (minPrecision <= maxPrecision) {
+        val precision = (minPrecision + maxPrecision) / 2
+        val nearest = exact.round(MathContext(precision, RoundingMode.HALF_EVEN))
+        val candidate =
+            if (roundTrips(nearest)) nearest
+            else {
+                // The rounding interval can be uneven on either side of a power of two.
+                val direction = if (nearest < exact) RoundingMode.CEILING else RoundingMode.FLOOR
+                exact.round(MathContext(precision, direction)).takeIf(roundTrips)
+            }
+        if (candidate == null) minPrecision = precision + 1
+        else {
+            shortest = candidate
+            maxPrecision = precision - 1
+        }
+    }
+    return shortest
+}
+
+private fun StringBuilder.appendRubyFloat(
+    decimal: BigDecimal,
+    negativeZero: Boolean = false,
+    keepLargeFractionsPlain: Boolean = false,
+) {
     val normalized = decimal.stripTrailingZeros()
     if (normalized.signum() == 0) {
         if (negativeZero) append('-')
@@ -246,7 +303,11 @@ private fun StringBuilder.appendRubyFloat(decimal: BigDecimal, negativeZero: Boo
     val digits = normalized.unscaledValue().abs().toString()
     // The value is 0.digits × 10^pointPosition.
     val pointPosition = digits.length - normalized.scale()
-    if (pointPosition in -3..15) {
+    val hasIntegerAndFraction = pointPosition > 0 && pointPosition < digits.length
+    if (
+        pointPosition in -3..RUBY_FLOAT_PLAIN_INTEGER_DIGITS ||
+            (keepLargeFractionsPlain && hasIntegerAndFraction)
+    ) {
         appendPlainDecimal(normalized)
         return
     }
