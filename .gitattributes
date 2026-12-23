@@ -5,7 +5,7 @@
 /gradlew        text eol=lf
 
 # Keep generated Unicode data byte-identical across platforms
-src/main/kotlin/com/m0n5t3r/liquid/internal/runtime/Unicode17.kt text eol=lf
+src/main/kotlin/com/m0n5t3r/boss/liquid/internal/runtime/Unicode17.kt text eol=lf
 
 # These are Windows script files and should use crlf
 *.bat           text eol=crlf

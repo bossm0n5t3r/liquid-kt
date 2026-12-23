@@ -13,7 +13,7 @@ plugins {
     id("liquid-spec")
 }
 
-group = "com.m0n5t3r"
+group = "com.m0n5t3r.boss"
 
 version = "0.1.0"
 

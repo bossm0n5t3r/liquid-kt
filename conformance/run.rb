@@ -30,7 +30,7 @@ if required && (required.empty? || required.uniq != required)
 end
 
 server_command = Shellwords.join([
-                                   options[:java], "-cp", options[:classpath], "com.m0n5t3r.liquid.spec.LiquidSpecServerKt",
+                                   options[:java], "-cp", options[:classpath], "com.m0n5t3r.boss.liquid.spec.LiquidSpecServerKt",
                                  ])
 command = [
   RbConfig.ruby, Gem.bin_path("liquid-spec", "liquid-spec"), "run",

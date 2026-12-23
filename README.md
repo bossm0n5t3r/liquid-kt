@@ -16,7 +16,7 @@ repositories {
 }
 
 dependencies {
-    implementation("com.m0n5t3r:liquid-kt:0.1.0")
+    implementation("com.m0n5t3r.boss:liquid-kt:0.1.0")
 }
 ```
 
@@ -35,7 +35,7 @@ includeBuild("../liquid-kt")
 ### Kotlin
 
 ```kotlin
-import com.m0n5t3r.liquid.LiquidTemplate
+import com.m0n5t3r.boss.liquid.LiquidTemplate
 
 fun main() {
     val template = LiquidTemplate.compile("Hello, {{ name | capitalize }}!")
@@ -47,7 +47,7 @@ fun main() {
 ### Java
 
 ```java
-import com.m0n5t3r.liquid.LiquidTemplate;
+import com.m0n5t3r.boss.liquid.LiquidTemplate;
 
 import java.util.Map;
 
@@ -125,7 +125,7 @@ class Main {
 출력 형식은 Ruby의 `strftime` 지시자를 사용합니다.
 
 ```kotlin
-import com.m0n5t3r.liquid.LiquidTemplate
+import com.m0n5t3r.boss.liquid.LiquidTemplate
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
@@ -143,8 +143,8 @@ println(template.render(clock = clock))
 `include`와 `render`는 `LiquidFileSystem`에서 부분 템플릿을 읽습니다.
 
 ```kotlin
-import com.m0n5t3r.liquid.LiquidFileSystem
-import com.m0n5t3r.liquid.LiquidTemplate
+import com.m0n5t3r.boss.liquid.LiquidFileSystem
+import com.m0n5t3r.boss.liquid.LiquidTemplate
 
 val files = LiquidFileSystem.of(mapOf("card.liquid" to "{{ item.title }}"))
 val template = LiquidTemplate.compile("{% render 'card' with product as item %}")
@@ -170,8 +170,8 @@ println(template.render(env, fileSystem = files))
 `LiquidDrop.get`을 구현하면 템플릿에서 접근할 속성을 애플리케이션이 직접 정할 수 있습니다.
 
 ```kotlin
-import com.m0n5t3r.liquid.LiquidDrop
-import com.m0n5t3r.liquid.LiquidTemplate
+import com.m0n5t3r.boss.liquid.LiquidDrop
+import com.m0n5t3r.boss.liquid.LiquidTemplate
 
 class ProductDrop(private val title: String, private val price: Int) : LiquidDrop {
     override fun get(key: Any?): Any? = when (key) {
@@ -197,8 +197,8 @@ println(template.render(mapOf("product" to ProductDrop("Keyboard", 100))))
 - 예외는 발생 순서대로 목록에 추가됩니다.
 
 ```kotlin
-import com.m0n5t3r.liquid.LiquidException
-import com.m0n5t3r.liquid.LiquidTemplate
+import com.m0n5t3r.boss.liquid.LiquidException
+import com.m0n5t3r.boss.liquid.LiquidTemplate
 
 val template = LiquidTemplate.compile("A{{ 1 | divided_by: 0 }}B")
 val errors = mutableListOf<LiquidException>()
@@ -219,8 +219,8 @@ println(template.render(errors = errors))
 Inline 모드에서는 예외를 수집하고 전체 결과를 `Liquid error: Memory limits exceeded`로 반환합니다.
 
 ```kotlin
-import com.m0n5t3r.liquid.LiquidResourceLimits
-import com.m0n5t3r.liquid.LiquidTemplate
+import com.m0n5t3r.boss.liquid.LiquidResourceLimits
+import com.m0n5t3r.boss.liquid.LiquidTemplate
 
 val template = LiquidTemplate.compile("{{ message }}")
 val limits = LiquidResourceLimits(renderScoreLimit = 10_000, renderLengthLimit = 1_000_000)
