@@ -8,13 +8,17 @@ liquid-kt는 Kotlin이나 Java 애플리케이션에서 Liquid 템플릿을 렌�
 
 ## 시작하기
 
-현재 버전은 `0.1.0-SNAPSHOT`입니다. 소스에서 라이브러리 JAR을 빌드할 수 있습니다.
+Maven Central에서 사용하려면 앱의 `build.gradle.kts`에 다음을 추가합니다.
 
-```sh
-./gradlew jar
+```kotlin
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation("com.m0n5t3r:liquid-kt:0.1.0")
+}
 ```
-
-빌드 결과는 `build/libs/liquid-kt-0.1.0-SNAPSHOT.jar`에 생성됩니다.
 
 Gradle 앱에서 로컬 체크아웃을 사용하려면 앱의 `settings.gradle.kts`에 다음을 추가합니다.
 
@@ -24,13 +28,9 @@ Gradle 앱에서 로컬 체크아웃을 사용하려면 앱의 `settings.gradle.
 includeBuild("../liquid-kt")
 ```
 
-앱의 `build.gradle.kts`에 의존성을 추가하면 Gradle이 위 체크아웃의 빌드를 사용합니다.
+위 의존성 선언과 함께 사용하면 Gradle이 로컬 체크아웃을 빌드합니다.
 
-```kotlin
-dependencies {
-    implementation("com.m0n5t3r:liquid-kt:0.1.0-SNAPSHOT")
-}
-```
+`./gradlew jar`로 직접 빌드하면 `build/libs/liquid-kt-0.1.0.jar`에 생성됩니다.
 
 ### Kotlin
 
