@@ -7,8 +7,9 @@ import java.math.BigInteger
  * Mirrors Liquid::VariableLookup: a key the value has wins; otherwise a [command] (a `.name` step,
  * not `["name"]`) may call `size`, `first`, or `last` where Ruby's value responds to it.
  */
-internal fun lookup(target: Any?, key: Any?, line: Int, command: Boolean = false): Any? =
-    when (target) {
+internal fun lookup(target: Any?, rawKey: Any?, line: Int, command: Boolean = false): Any? {
+    val key = (rawKey as? DecimalLiteralValue)?.decimal ?: rawKey
+    return when (target) {
         is LiquidDrop -> atLine(line) { target[key] }
         is Map<*, *> ->
             when {
@@ -38,6 +39,7 @@ internal fun lookup(target: Any?, key: Any?, line: Int, command: Boolean = false
         is BigInteger -> if (command && key == "size") integerSize(number(target, line)) else null
         else -> null
     }
+}
 
 // Liquid returns the first or last character like ActiveSupport, "" for an empty string.
 private fun stringProperty(value: String, key: Any?): Any? =

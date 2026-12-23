@@ -1,5 +1,6 @@
 package com.m0n5t3r.liquid
 
+import java.math.BigDecimal
 import java.math.BigInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -61,6 +62,36 @@ class LiquidDropTest {
             "",
             LiquidTemplate.compile("{{ product[999999999999999999999] }}")
                 .render(mapOf("product" to product)),
+        )
+    }
+
+    @Test
+    fun `decimal lookup keys reach host values as BigDecimal and keep literal output`() {
+        val decimal = BigDecimal("0.00001")
+        val drop =
+            object : LiquidDrop {
+                override fun get(key: Any?): Any? = key?.takeIf {
+                    it.javaClass == BigDecimal::class.java && it == decimal
+                }
+            }
+        val backingMap = mapOf<Any?, String>(decimal to "found")
+        val map =
+            object : Map<Any?, String> by backingMap {
+                override fun containsKey(key: Any?): Boolean =
+                    key?.javaClass == BigDecimal::class.java && backingMap.containsKey(key)
+
+                override fun get(key: Any?): String? =
+                    if (key?.javaClass == BigDecimal::class.java) backingMap[key] else null
+            }
+        val template =
+            LiquidTemplate.compile(
+                "{% assign key = 0.00001 %}{{ drop[0.00001] }}|{{ drop[key] }}|" +
+                    "{{ map[0.00001] }}|{{ map[key] }}|{{ key }}"
+            )
+
+        assertEquals(
+            "0.00001|0.00001|found|found|1.0e-05",
+            template.render(mapOf("drop" to drop, "map" to map)),
         )
     }
 

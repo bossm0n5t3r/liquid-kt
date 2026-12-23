@@ -2482,6 +2482,8 @@ Find variable before initialization through increment
 Find variable before assign in subscope
 Float serialization with non-zero in decimal place
 Float serialization with zero in decimal place
+Float serialization with very long float
+RecordedTest#test_float_serialization_with_very_long_float_d432ecdf4
 RecordedTest#LiquidTagParityTest#test_tablerow_with_offset_d6053a99
 RecordedTest#LiquidTagParityTest#test_tablerow_with_limit_b774ae45
 RecordedTest#LiquidTagParityTest#test_tablerow_with_cols_b66abba1

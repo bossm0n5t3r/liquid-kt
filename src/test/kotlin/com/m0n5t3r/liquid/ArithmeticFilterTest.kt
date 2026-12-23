@@ -8,6 +8,31 @@ import kotlin.test.assertFailsWith
 
 class ArithmeticFilterTest {
     @Test
+    fun `decimal literals use Ruby exponent thresholds and keep every significant digit`() {
+        assertEquals(
+            "1.0e-27|-9.999e-05|0.0001|999999999999999.0|1.0e+15|1.234567890123456789012345e+15",
+            LiquidTemplate.compile(
+                    "{% assign tiny = 0.000000000000000000000000001 %}{{ tiny }}|" +
+                        "{{ -0.00009999 }}|{{ 0.0001 }}|{{ 999999999999999.0 }}|" +
+                        "{{ 1000000000000000.0 }}|{{ 1234567890123456.789012345 }}"
+                )
+                .render(),
+        )
+    }
+
+    @Test
+    fun `host decimals and arithmetic results still use plain decimal output`() {
+        assertEquals(
+            "0.00001|0.00001|0.00002|1.0e-05|equal",
+            LiquidTemplate.compile(
+                    "{{ host }}|{{ 0.00001 | abs }}|{{ 0.00001 | times: 2 }}|" +
+                        "{{ '' | append: 0.00001 }}|{% if host == 0.00001 %}equal{% endif %}"
+                )
+                .render(mapOf("host" to BigDecimal("0.00001"))),
+        )
+    }
+
+    @Test
     fun `arithmetic chains apply operations in order`() {
         assertEquals(
             "3",

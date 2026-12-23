@@ -12,6 +12,14 @@ internal object EmptyValue
 
 internal object BlankValue
 
+// Keeps the literal's output format when the value passes through an assignment or filter.
+internal class DecimalLiteralValue(val decimal: BigDecimal) :
+    BigDecimal(decimal.unscaledValue(), decimal.scale()) {
+    override fun toByte(): Byte = decimal.toByte()
+
+    override fun toShort(): Short = decimal.toShort()
+}
+
 internal const val RUBY_ASCII_WHITESPACE = " \t\n\r\u000b\u000c"
 internal const val RUBY_STRIP_WHITESPACE = RUBY_ASCII_WHITESPACE + "\u0000"
 
@@ -121,6 +129,7 @@ internal inline fun <T> atLine(line: Int, action: () -> T): T =
 internal fun number(value: Any?, line: Int): Number =
     when (value) {
         is BigInteger -> value
+        is DecimalLiteralValue -> value.decimal
         is BigDecimal -> value
         is Byte,
         is Short,
@@ -200,12 +209,8 @@ private fun StringBuilder.appendScalarBody(value: Any, line: Int) {
         is Int,
         is Long,
         is BigInteger -> append(value)
-        // Like Ruby's BigDecimal#to_s('F'), a decimal is always written out in full.
-        is BigDecimal -> {
-            val normalized = value.stripTrailingZeros()
-            append(normalized.toPlainString())
-            if (normalized.scale() <= 0) append(".0")
-        }
+        is DecimalLiteralValue -> appendRubyFloat(value.decimal)
+        is BigDecimal -> appendPlainDecimal(value.stripTrailingZeros())
         is Double -> {
             if (!value.isFinite()) throw LiquidRenderException("Non-finite number", line)
             appendRubyFloat(value.toString())
@@ -222,11 +227,19 @@ private fun StringBuilder.appendScalarBody(value: Any, line: Int) {
     }
 }
 
+private fun StringBuilder.appendPlainDecimal(normalized: BigDecimal) {
+    append(normalized.toPlainString())
+    if (normalized.scale() <= 0) append(".0")
+}
+
+private fun StringBuilder.appendRubyFloat(text: String) =
+    appendRubyFloat(BigDecimal(text), negativeZero = text.startsWith('-'))
+
 /** Ruby's `Float#to_s` uses plain notation for zero and `0.0001 <= abs(value) < 1e15`. */
-private fun StringBuilder.appendRubyFloat(text: String) {
-    val normalized = BigDecimal(text).stripTrailingZeros()
+private fun StringBuilder.appendRubyFloat(decimal: BigDecimal, negativeZero: Boolean = false) {
+    val normalized = decimal.stripTrailingZeros()
     if (normalized.signum() == 0) {
-        if (text.startsWith('-')) append('-')
+        if (negativeZero) append('-')
         append("0.0")
         return
     }
@@ -234,8 +247,7 @@ private fun StringBuilder.appendRubyFloat(text: String) {
     // The value is 0.digits × 10^pointPosition.
     val pointPosition = digits.length - normalized.scale()
     if (pointPosition in -3..15) {
-        append(normalized.toPlainString())
-        if (normalized.scale() <= 0) append(".0")
+        appendPlainDecimal(normalized)
         return
     }
     if (normalized.signum() < 0) append('-')
