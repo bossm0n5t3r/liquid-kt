@@ -110,12 +110,24 @@ abstract class RunLiquidSpec @Inject constructor(private val execOperations: Exe
     }
 }
 
+val liquidSpecParserErrorsTest =
+    tasks.register<RunLiquidSpec>("liquidSpecParserErrorsTest") {
+        group = "verification"
+        description = "Runs the required upstream parser error specs."
+        gate.set(layout.projectDirectory.file("conformance/required-parser-errors.txt"))
+        suite.set("parser_errors")
+        report.set(layout.buildDirectory.file("reports/liquid-spec/required-parser-errors.json"))
+    }
+
 tasks.register<RunLiquidSpec>("liquidSpecTest") {
     group = "verification"
-    description = "Runs the required, explicitly selected upstream Liquid compatibility specs."
+    description =
+        "Runs the required, explicitly selected upstream Liquid compatibility specs, " +
+            "including the required parser error specs."
     gate.set(layout.projectDirectory.file("conformance/required-specs.txt"))
-    suite.set("basics")
+    suite.set("all")
     report.set(layout.buildDirectory.file("reports/liquid-spec/required.json"))
+    dependsOn(liquidSpecParserErrorsTest)
 }
 
 tasks.register<RunLiquidSpec>("liquidSpecReport") {

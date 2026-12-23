@@ -7,6 +7,11 @@ require "optparse"
 require "rbconfig"
 require "shellwords"
 
+# Specs and runner reports contain UTF-8 regardless of the caller's locale (e.g. unset LANG).
+Encoding.default_external = Encoding::UTF_8
+# The runner is a separate Ruby process, so it needs the same default; RUBYOPT keeps Bundler's setup.
+runner_env = { "RUBYOPT" => [ENV["RUBYOPT"], "-EUTF-8"].compact.reject(&:empty?).join(" ") }
+
 options = { suite: "basics" }
 OptionParser.new do |parser|
   parser.on("--java PATH") { |value| options[:java] = value }
@@ -33,7 +38,7 @@ command = [
   "--suite", options[:suite], "--json", "--list-passed", "--no-max-failures",
 ]
 command.concat(["--name", "\\A(?:#{required.map { |name| Regexp.escape(name) }.join('|')})\\z"]) if required
-stdout, stderr, status = Open3.capture3(*command)
+stdout, stderr, status = Open3.capture3(runner_env, *command)
 FileUtils.mkdir_p(File.dirname(options[:report]))
 File.write(options[:report], stdout)
 warn stderr unless stderr.empty?
@@ -54,7 +59,8 @@ begin
     exercised = (result.fetch("passed", []) + result.fetch("failures", [])).map do |entry|
       entry.fetch("name").delete_suffix(" [error_mode=strict2]")
     end
-    abort "Required spec selection changed: expected #{required.inspect}, exercised #{exercised.inspect}" unless exercised.sort == required.sort
+    # A name some specs share is listed once; every spec with it runs and must pass.
+    abort "Required spec selection changed: expected #{required.inspect}, exercised #{exercised.uniq.inspect}" unless exercised.uniq.sort == required.sort
     unless status.success? && result.fetch("status") == "success" && counts[1].zero? && counts[2].zero?
       result.fetch("failures", []).each do |failure|
         warn "#{failure.fetch('name')}: expected #{failure['expected'].inspect}; actual #{failure['actual'].inspect}; error #{failure['error'].inspect}"
