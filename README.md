@@ -1,181 +1,293 @@
 # liquid-kt
 
-[Shopify/liquid-spec](https://github.com/Shopify/liquid-spec)의 인수 테스트를 사용하는 Kotlin/JVM 기반 Liquid 구현체입니다.
+liquid-kt는 Kotlin이나 Java 애플리케이션에서 Liquid 템플릿을 렌더링하는 JVM 라이브러리입니다.
 
-## 패키지 구조
+- JDK 17을 대상으로 빌드
+- 호환성 검사의 기준은 Ruby Liquid 5.14의 `strict2` 동작
+  - [Shopify/liquid-spec](https://github.com/Shopify/liquid-spec)
 
-공개 API인 `LiquidTemplate.kt`, `LiquidException.kt`, `LiquidDrop.kt`는 `com.m0n5t3r.liquid` 루트에 유지합니다.
-구현은 다음 책임에 따라 분리합니다.
+## 시작하기
 
-| 패키지                    | 파일                                                                                             | 책임                                               |
-|---------------------------|--------------------------------------------------------------------------------------------------|----------------------------------------------------|
-| `internal.syntax`         | `Ast`, `Segment`, `Token`, `Scanner`, `TemplateParser`, `ExpressionParser`                       | Liquid 소스를 스캔·파싱해 AST 생성                 |
-| `internal.runtime`        | `Renderer`, `Evaluator`, `RenderContext`, `Lookup`, `ValueSemantics`, `LiquidRange`, `Unicode17` | AST 실행, 환경·스코프 관리, 값 조회·비교·출력·범위 |
-| `internal.runtime.filter` | `BuiltinFilters`                                                                                 | built-in filter 구현                               |
-| `internal.runtime.drop`   | `DropConversion`, `ForLoopDrop`                                                                  | Drop 변환과 반복 메타데이터 semantics              |
+현재 버전은 `0.1.0-SNAPSHOT`입니다. 소스에서 라이브러리 JAR을 빌드할 수 있습니다.
 
-`TemplateParser`는 템플릿 블록을, `ExpressionParser`는 표현식을 파싱합니다.
-`Renderer`는 노드를 순회하고, `Evaluator`는 표현식 평가와 필터 호출을 담당합니다.
-`Lookup`은 속성·인덱스 조회를, `ValueSemantics`는 truthiness·비교·숫자 변환·출력을 처리합니다.
-`DropConversion`은 조회용 변환과 최종 값 변환을 구분합니다. 공개 `LiquidDrop` 자체는 내부 패키지로 옮기지 않습니다.
-필터는 runtime의 값 변환·출력 semantics를 사용하므로 `runtime.filter`에 둡니다.
+```sh
+./gradlew jar
+```
 
-변수 AST는 루트 이름인 `name: String`과 이후 접근 경로인 `path: List<ExpressionNode>`를 분리합니다.
-빈 `path`는 단순 변수 접근을 의미하며, runtime은 경로의 첫 원소나 그 타입에 의존하지 않고 `name`에서 조회를 시작합니다.
+빌드 결과는 `build/libs/liquid-kt-0.1.0-SNAPSHOT.jar`에 생성됩니다.
+Gradle 앱에서 로컬 체크아웃을 사용하려면 앱의 `settings.gradle.kts`에 다음을 추가합니다.
+경로는 앱의 설정 파일을 기준으로 지정합니다.
 
-### Unicode 테이블 재생성
+```kotlin
+includeBuild("../liquid-kt")
+```
 
-`Unicode17.kt`는 `scripts/generate_unicode.py`가 생성합니다. 저장소 루트에서 uv로 실행하며,
-`.python-version`에 고정된 Python을 사용합니다. 표준 라이브러리만 사용하므로 `pyproject.toml`이나 `uv.lock`은 필요하지 않습니다.
-uv는 재생성 시에만 필요하며, 지정된 Python이 없으면 다운로드합니다. 일반 빌드나 라이브러리 런타임에는 uv·Python·네트워크 의존성을 추가하지 않습니다.
+앱의 `build.gradle.kts`에 의존성을 추가하면 Gradle이 위 체크아웃의 빌드를 사용합니다.
+
+```kotlin
+dependencies {
+    implementation("com.m0n5t3r:liquid-kt:0.1.0-SNAPSHOT")
+}
+```
+
+### Kotlin
+
+```kotlin
+import com.m0n5t3r.liquid.LiquidTemplate
+
+fun main() {
+    val template = LiquidTemplate.compile("Hello, {{ name | capitalize }}!")
+    println(template.render(mapOf("name" to "world")))
+    // Hello, World!
+}
+```
+
+### Java
+
+```java
+import com.m0n5t3r.liquid.LiquidTemplate;
+
+import java.util.Map;
+
+class Main {
+    public static void main(String[] args) {
+        var template = LiquidTemplate.compile("Hello, {{ name | capitalize }}!");
+        System.out.println(template.render(Map.of("name", "world")));
+        // Hello, World!
+    }
+}
+```
+
+`compile`이 템플릿을 파싱하고 `render`가 전달받은 변수로 결과 문자열을 만듭니다.
+파싱한 템플릿을 다른 변수 맵으로 다시 렌더링할 수 있습니다.
+변수에는 문자열, 숫자, 불리언, 리스트, 배열, 맵, `LiquidDrop` 등을 넘길 수 있습니다.
+
+## 템플릿 문법
+
+| 용도           | 지원 문법                                                         |
+|----------------|-------------------------------------------------------------------|
+| 값 출력과 변환 | `{{ value }}`, `echo`, `value \| filter: argument`                |
+| 변수와 캡처    | `assign`, `capture`, `increment`, `decrement`                     |
+| 분기           | `if`, `elsif`, `else`, `unless`, `case`, `when`, `ifchanged`      |
+| 반복           | `for`, `tablerow`, `break`, `continue`, `cycle`                   |
+| 부분 템플릿    | `include`, `render`                                               |
+| 텍스트와 주석  | `raw`, `comment`, `doc`, 인라인 주석 `#`, 여러 줄을 묶는 `liquid` |
+
+- `false`와 `nil`만 거짓으로 평가합니다. `0`과 빈 문자열은 참이며, `null`은 `nil`과 같은 리터럴입니다.
+- `if`·`elsif`·`unless` 조건에는 `==`, `!=`, `<>`, `<`, `>`, `<=`, `>=`, `contains`를 사용할 수 있습니다.
+- `and`와 `or`는 오른쪽부터 묶으며, 왼쪽 값으로 결과가 정해지면 오른쪽 평가를 생략합니다.
+- `for`는 범위 `(1..3)`와 `limit`, `offset`, `offset: continue`, `reversed`를 지원합니다.
+- `tablerow`는 `cols` 기준으로 HTML 행과 셀을 출력합니다.
+- `product.title`과 `product["title"]`로 값을 조회할 수 있습니다.
+- 점 표기의 `.size`, `.first`, `.last`는 같은 이름의 키가 없을 때 값이 제공하는 명령으로도 동작합니다. 동적으로 정한 변수 이름은 `self[key]`로 조회합니다.
+- `{{- value -}}`나 `{%- if value -%}`처럼 구분자 옆에 `-`를 붙이면 인접한 텍스트의 공백과 줄바꿈을 제거합니다.
+
+```liquid
+{% for product in products limit: 3 -%}
+{{ product.title | escape }}
+{% else -%}
+상품이 없습니다.
+{% endfor %}
+```
+
+### 필터
+
+| 분류     | 필터                                                                                                                                                                                                                                                                  |
+|----------|-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 문자열   | `upcase`, `downcase`, `capitalize`, `append`, `prepend`, `strip`, `lstrip`, `rstrip`, `squish`, `strip_newlines`, `newline_to_br`, `replace`, `replace_first`, `replace_last`, `remove`, `remove_first`, `remove_last`, `split`, `slice`, `truncate`, `truncatewords` |
+| 숫자     | `plus`, `minus`, `times`, `divided_by`, `modulo`, `abs`, `round`, `ceil`, `floor`, `at_least`, `at_most`                                                                                                                                                              |
+| 컬렉션   | `size`, `join`, `first`, `last`, `reverse`, `concat`, `compact`, `uniq`, `map`, `where`, `reject`, `has`, `find`, `find_index`, `sort`, `sort_natural`, `sum`, `default`                                                                                              |
+| HTML·URL | `escape`와 별칭 `h`, `escape_once`, `strip_html`, `url_encode`, `url_decode`                                                                                                                                                                                          |
+| Base64   | `base64_encode`, `base64_decode`, `base64_url_safe_encode`, `base64_url_safe_decode`                                                                                                                                                                                  |
+| 날짜     | `date`                                                                                                                                                                                                                                                                |
+
+```liquid
+{{ products | where: "available" | map: "title" | join: ", " }}
+{{ settings.enabled | default: true, allow_false: true }}
+```
+
+- 등록되지 않은 필터는 입력값을 그대로 통과시킵니다.
+- `replace`와 `replace_first`는 치환 문자열의 `\&` 같은 Ruby 이스케이프를 해석합니다. `replace_last`는 치환 문자열을 그대로 삽입합니다.
+- 소수 리터럴은 `BigDecimal` 정밀도를 유지하며 값의 크기에 따라 일반 십진 표기나 지수 표기로 출력합니다.
+- 호스트가 전달한 `BigDecimal`과 `BigDecimal` 산술 결과는 일반 십진 표기를 사용합니다.
+- `Float`과 `Double`은 최단 왕복 십진 숫자열을 Ruby의 출력 규칙에 맞춰 표시합니다.
+- 정수 나눗셈은 몫을 내림하고, 0으로 나누면 렌더링 오류가 발생합니다.
+- 소수 나눗셈에서는 `NaN`과 부호 있는 무한대가 나올 수 있으며, 몫이 0이면 `-0.0`의 부호도 보존합니다.
+
+### 날짜와 시간대
+
+`date` 필터는 `"now"`·`"today"`, Unix timestamp, 날짜 문자열, `Instant`·`ZonedDateTime` 등 JVM 날짜 값을 받습니다. 출력 형식은 Ruby의
+`strftime` 지시자를 사용합니다.
+
+```kotlin
+import com.m0n5t3r.liquid.LiquidTemplate
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneId
+
+val clock = Clock.fixed(Instant.parse("2026-12-23T00:00:00Z"), ZoneId.of("Asia/Seoul"))
+val template = LiquidTemplate.compile("""{{ "now" | date: "%Y-%m-%d %H:%M" }}""")
+println(template.render(clock = clock))
+// 2026-12-23 09:00
+```
+
+기본값은 시스템 시계와 JVM 기본 시간대입니다. 입력에 시간대가 빠져 있으면 `clock`의 시간대를 사용합니다.
+
+## 부분 템플릿
+
+`include`와 `render`는 `LiquidFileSystem`에서 부분 템플릿을 읽습니다.
+
+```kotlin
+import com.m0n5t3r.liquid.LiquidFileSystem
+import com.m0n5t3r.liquid.LiquidTemplate
+
+val files = LiquidFileSystem.of(mapOf("card.liquid" to "{{ item.title }}"))
+val template = LiquidTemplate.compile("{% render 'card' with product as item %}")
+val env = mapOf("product" to mapOf("title" to "Keyboard"))
+
+println(template.render(env, fileSystem = files))
+// Keyboard
+```
+
+|           | `include`                                                 | `render`                                                                  |
+|-----------|-----------------------------------------------------------|---------------------------------------------------------------------------|
+| 이름      | 문자열을 반환하는 표현식                                  | 따옴표로 감싼 문자열 리터럴                                               |
+| 변수 범위 | 호출한 템플릿의 변수를 읽으며 `assign`도 호출한 쪽에 반영 | 렌더링 환경과 명시적으로 전달한 인자를 사용하며 내부 `assign`은 격리      |
+| 반복      | 배열을 전달하면 원소마다 실행                             | `render 'card' for products as item`으로 원소마다 실행하고 `forloop` 제공 |
+
+`LiquidFileSystem.of`는 이름을 대소문자 구분 없이 조회하고, 이름에 빠진 `.liquid` 확장자를 보완합니다.
+`..` 같은 경로 구성요소는 그대로 비교합니다.
+직접 구현할 때는 부분 템플릿이 없으면 `read`에서 `null`을 반환합니다.
+정상적으로 읽고 파싱한 부분 템플릿은 렌더링 한 번 동안 이름별로 캐시합니다.
+
+## 호스트 객체 노출
+
+`LiquidDrop.get`을 구현하면 템플릿에서 접근할 속성을 애플리케이션이 직접 정할 수 있습니다.
+
+```kotlin
+import com.m0n5t3r.liquid.LiquidDrop
+import com.m0n5t3r.liquid.LiquidTemplate
+
+class ProductDrop(private val title: String, private val price: Int) : LiquidDrop {
+    override fun get(key: Any?): Any? = when (key) {
+        "title" -> title
+        "price" -> price
+        else -> null
+    }
+}
+
+val template = LiquidTemplate.compile("{{ product.title }}: {{ product.price }}")
+println(template.render(mapOf("product" to ProductDrop("Keyboard", 100))))
+// Keyboard: 100
+```
+
+`toLiquid()`는 속성 조회 전에 객체를 변환할 때, `toLiquidValue()`는 출력이나 필터에서 사용할 값을 제공할 때 구현합니다.
+값 변환 후에도 Drop이 남으면 `toLiquidString()`으로 출력합니다.
+`Iterable`을 함께 구현하면 `for`에서 반복할 수 있습니다.
+
+## Inline 렌더링 오류
+
+기본 렌더링 호출은 오류가 발생하면 예외를 던집니다.
+`errors`에 변경 가능한 목록을 전달하면 오류 문구를 결과에 넣고 이후 노드를 계속 렌더링합니다.
+예외는 발생 순서대로 목록에 추가됩니다.
+
+```kotlin
+import com.m0n5t3r.liquid.LiquidException
+import com.m0n5t3r.liquid.LiquidTemplate
+
+val template = LiquidTemplate.compile("A{{ 1 | divided_by: 0 }}B")
+val errors = mutableListOf<LiquidException>()
+println(template.render(errors = errors))
+// ALiquid error (line 1): divided by 0B
+```
+
+부분 템플릿 내부의 inline 오류에는 파일 이름과 줄 번호가 표시됩니다.
+`compile(source, lineNumbers = false)`는 이 위치 표시를 끕니다.
+최상위 템플릿의 문법 오류는 `compile`에서 `LiquidParseException`으로 전달됩니다.
+
+## 리소스 한도
+
+`LiquidResourceLimits`는 출력 크기와 렌더링 작업량을 제한합니다.
+한도를 넘으면 기본 모드에서 `LiquidResourceLimitException`을 던집니다.
+Inline 모드에서는 예외를 수집하고 전체 결과를 `Liquid error: Memory limits exceeded`로 반환합니다.
+
+```kotlin
+import com.m0n5t3r.liquid.LiquidResourceLimits
+import com.m0n5t3r.liquid.LiquidTemplate
+
+val template = LiquidTemplate.compile("{{ message }}")
+val limits = LiquidResourceLimits(renderScoreLimit = 10_000, renderLengthLimit = 1_000_000)
+println(template.render(mapOf("message" to "Hello"), resourceLimits = limits))
+// Hello
+```
+
+| 한도                                                       | 측정 대상                                            |
+|------------------------------------------------------------|------------------------------------------------------|
+| `renderLengthLimit`                                        | 출력의 UTF-8 바이트 수                               |
+| `renderScoreLimit`                                         | 렌더링한 블록의 노드 수와 범위 반복 작업량           |
+| `assignScoreLimit`                                         | 대입한 값의 크기와 `capture`가 모은 UTF-8 바이트 수  |
+| `cumulativeRenderScoreLimit`, `cumulativeAssignScoreLimit` | 같은 `LiquidResourceUsage`를 공유한 호출의 누적 점수 |
+
+`null`인 한도는 검사에서 제외합니다. 부분 템플릿에 진입하면 렌더링 점수와 대입 점수를 새로 세기 시작하며, 누적 점수는 유지합니다.
+
+## 빌드와 호환성 검사
+
+기본 빌드와 단위 테스트에는 JDK 17 toolchain과 저장소의 Gradle Wrapper를 사용합니다.
+
+```sh
+./gradlew build
+```
+
+Liquid 호환성 검사에는 Ruby 4.0과 Bundler가 필요합니다. 최초 실행 전에 고정된 의존성을 설치합니다. [Gemfile.lock](conformance/Gemfile.lock)
+
+```sh
+./gradlew liquidSpecInstall
+./gradlew check liquidSpecTest
+./gradlew liquidSpecReport -PliquidSpecSuite=all
+```
+
+| 검사                      |           최신 로컬 결과 |
+|---------------------------|-------------------------:|
+| Kotlin 단위 테스트        |               784건 통과 |
+| 필수 `all` spec           |             2,510건 통과 |
+| 필수 `parser_errors` spec |             1,905건 통과 |
+| 전체 `all` 호환성 보고서  | 4,318건 통과, 4건 불일치 |
+
+`liquidSpecTest`는 [필수 동작 검사](conformance/required-specs.txt)와 [필수 파서 오류 검사](conformance/required-parser-errors.txt)를
+실행합니다. 지정한 검사가 실패하거나 누락되면 빌드가 실패합니다. `liquidSpecReport`는 기본적으로 `basics` suite를 실행하고, `-PliquidSpecSuite=all`로 전체 보고서를
+생성합니다. 보고서의 호환성 불일치는 JSON에 기록됩니다. 보고서는 `build/reports/liquid-spec/`에 저장됩니다.
+
+### 호환성 범위
+
+- 파싱 모드는 `strict2`를 지원합니다. Shopify 전용 태그, 객체, 필터는 현재 검증 범위 밖입니다. [호환성 검사 설정](conformance/adapter.rb)
+- 전체 보고서에 남은 spec 4건은 빈 블록 3건과 `assign` 1건입니다.
+  - 해당 spec은 오류 문구가 숨겨지기를 기대합니다.
+  - Ruby Liquid 5.14의 `strict2`와 liquid-kt는 문구를 출력합니다.
+- 부분 템플릿 중첩 한도는 100단계이며 부분 템플릿 호출만 셉니다. 역사적 시간대 오프셋은 JVM의 시간대 데이터에 따라 Ruby 결과와 달라질 수 있습니다.
+
+## 저장소 구조
+
+| 경로                             | 역할                                                   |
+|----------------------------------|--------------------------------------------------------|
+| [src/main](src/main)             | 공개 API와 파서, 렌더러, 필터 구현                     |
+| [src/test](src/test)             | Kotlin 단위 테스트                                     |
+| [src/liquidSpec](src/liquidSpec) | 호환성 검사를 위한 JSON-RPC 브리지                     |
+| [conformance](conformance)       | liquid-spec 어댑터, 고정된 Ruby 의존성, 필수 검사 목록 |
+
+라이브러리 JAR은 `src/main`에서 빌드합니다. JSON-RPC 브리지와 Ruby 의존성은 별도의 호환성 검사에 사용합니다.
+
+### Unicode 데이터 갱신
+
+[Unicode 생성기](scripts/generate_unicode.py)는 고정한 Unicode 원본을 검증한 뒤 테이블을 생성합니다.
+저장소 루트에서 `uv`로 재생성하거나 일치 여부를 확인합니다.
 
 ```sh
 ./gradlew generateUnicode
 uv run --no-project python scripts/generate_unicode.py --check
 ```
 
-`generateUnicode`는 저장소 루트에서 `uv run --no-project python scripts/generate_unicode.py`를 실행하는 수동 task입니다.
-`build`나 `check`에는 연결하지 않습니다.
+로컬 Unicode 원본을 사용할 때는 생성기에 `--input /path/to/UnicodeData.txt`를 전달합니다.
 
-생성기는 Unicode 버전과 버전별 공식 source URL을 고정하고, 원본 파일의 SHA-256을 검증한 후
-`Cn`을 제외한 모든 category의 First/Last 범위를 확장·병합합니다.
-생성 파일에도 버전·URL·원본 SHA-256·재생성 명령을 기록합니다.
-checksum이 다르면 출력 파일을 변경하지 않고 실패하며, `--check`는 재생성 결과와 저장된 파일의 byte 일치를 확인할 뿐 파일을 쓰지 않습니다.
+## 라이선스
 
-오프라인에서는 `--input /path/to/UnicodeData.txt`를 추가합니다. 로컬 원본도 동일한 SHA-256 검증을 거칩니다.
-Unicode 버전을 올릴 때는 생성기의 `UNICODE_VERSION`과 `SOURCE_SHA256`을 함께 갱신합니다. URL은 버전에서 파생됩니다.
-major 버전 변경 시 새 `UnicodeXX.kt`가 생성되므로 runtime의 `isAssignedInUnicodeXX` 참조를 이행하고 이전 버전 파일을 제거합니다.
-생성된 Kotlin 파일을 직접 고치지 말고 생성기의 템플릿·생성 규칙을 수정합니다.
-
-### liquid-spec bridge
-
-호환성 검사용 bridge는 `src/liquidSpec` 안에서 다음 책임으로 분리하며, 배포 라이브러리에 포함하지 않습니다.
-
-| 파일                   | 책임                                                                   |
-|------------------------|------------------------------------------------------------------------|
-| `LiquidSpecServer.kt`  | 표준 입출력 루프, 응답 출력, notification 무응답·종료 처리             |
-| `JsonRpc.kt`           | JSON·JSON-RPC 요청 검증, 요청 전달, 오류 코드와 응답 생성              |
-| `LiquidSpecSession.kt` | 템플릿 ID·저장소, initialize·compile·render, 파라미터 검증과 오류 매핑 |
-| `LiquidSpecValues.kt`  | JSON 값의 재귀 변환, `_instantiate` 해석, 파라미터 값 조회             |
-| `StandardDrops.kt`     | upstream 검사가 사용하는 표준 Drop 구현                                |
-
-서버가 유지하는 하나의 session에서 템플릿을 저장하고 조회합니다. 실행 진입점은 `LiquidSpecServerKt`로 유지합니다.
-
-### 구조 유지 원칙
-
-- `syntax`는 문법과 AST 생성만 담당하며, 렌더링 환경이나 Drop에 의존하지 않습니다.
-- `runtime`은 AST 실행과 값 사용을 담당합니다. 노드 순회, 표현식 평가, 조회, 값 semantics의 책임을 구분합니다.
-- 새 built-in filter의 연산은 `internal.runtime.filter`에 구현합니다. `Evaluator`는 입력·인자 평가와 호출을 담당하며, 필터 구현은 AST나 `RenderContext`에
-  의존하지 않습니다.
-- Drop 변환과 runtime 내부 Drop은 `internal.runtime.drop`에 둡니다. 사용자가 구현하는 공개 계약인 `LiquidDrop`은 루트에 유지합니다.
-- `StandardDrops` 같은 호환성 검사용 객체는 `liquidSpec`에만 둡니다. 테스트 Drop 이름이나 `_instantiate` 처리는 spec bridge의 책임이며, runtime에 넣지
-  않습니다.
-- 현재 책임 경계를 유지하면서 기능을 확장합니다. 추가 추상화나 세분화는 구체적인 필요가 생겼을 때 도입합니다.
-
-## Drop 사용
-
-`LiquidDrop`은 템플릿에 공개할 속성을 명시하는 객체입니다. 임의 메서드를 reflection으로 호출하지 않습니다.
-
-```kotlin
-import com.m0n5t3r.liquid.LiquidDrop
-import com.m0n5t3r.liquid.LiquidTemplate
-
-class ProductDrop(private val price: Int) : LiquidDrop {
-    override fun get(key: Any?): Any? = when (key) {
-        "title" -> "Keyboard"
-        "price" -> price
-        "discounted" -> ProductDrop(price / 2)
-        else -> null
-    }
-}
-
-val output = LiquidTemplate.compile(
-    "{{ product.title }}: {{ product.discounted.price | plus: 1 }}"
-).render(mapOf("product" to ProductDrop(100)))
-// Keyboard: 51
-```
-
-- `get(key)`: 속성·bracket 조회. 정수 bracket literal은 `BigInteger`, 문자열은 `String`, 동적 키는 환경 값의 타입을 유지합니다.
-- `toLiquid()`: 조회와 값 사용 전에 객체를 변환합니다. 기본값은 객체 자신이며, `null`을 반환하면 nil처럼 처리합니다.
-- `toLiquidValue()`: 출력·필터·조건에서 사용할 값을 제공합니다. 속성 탐색과 Range 경계 변환 중에는 호출하지 않으므로 자기 자신이나 새 Drop을 반환하는 중첩 조회가 가능합니다.
-- `toLiquidString()`: 값 변환 후에도 Drop인 경우의 출력입니다. 기본값은 빈 문자열이며, 이런 Drop은 truthy입니다.
-- `Iterable`을 함께 구현하면 `for`에서 반복할 수 있습니다. 반복 변수와 `forloop`는 블록 안에서만 유효합니다.
-
-Drop 값의 truthiness는 Liquid 규칙을 따릅니다. `false`와 `null`만 falsy이고, `0`과 빈 문자열은 truthy입니다.
-
-## Gradle 구성
-
-Gradle 명령은 프로젝트의 wrapper인 `./gradlew`로 실행합니다. Java toolchain은 JDK 17을 사용합니다.
-
-| 파일                                              | 역할                                                                       |
-|---------------------------------------------------|----------------------------------------------------------------------------|
-| `build.gradle.kts`                                | Kotlin/JVM, `java-library`, ktfmt 플러그인 적용 및 기본 빌드·테스트 설정   |
-| `gradle/libs.versions.toml`                       | 플러그인·라이브러리 버전과 Java toolchain 버전 관리                        |
-| `buildSrc/build.gradle.kts`                       | `kotlin-dsl`을 사용하는 빌드 로직 모듈 설정                                |
-| `buildSrc/src/main/kotlin/liquid-spec.gradle.kts` | `liquid-spec` convention plugin: 호환성 검사 source set, 의존성, task 정의 |
-
-루트 빌드는 `id("liquid-spec")`으로 convention plugin을 적용합니다.
-Gradle 스크립트 포맷 검사·적용 대상에는 루트와 `buildSrc`의 Kotlin DSL 파일이 포함됩니다.
-
-### Source set
-
-- `main`: 라이브러리 구현
-- `test`: JUnit Platform으로 실행하는 Kotlin 단위 테스트
-- `liquidSpec`: upstream 호환성 검사용 JVM bridge. `main`의 출력을 참조하며, 코드와 JSON 의존성은 라이브러리 JAR과 단위 테스트 runtime에 포함되지 않습니다.
-
-### CI
-
-`.github/workflows/ci.yaml`은 push와 pull request에서 JDK 17·Ruby 4.0으로 기본 검증과 Liquid 호환성 검사를 실행합니다.
-액션은 최신 안정 major 참조를 사용합니다. Gradle 액션은 별도 상용 캐시 약관을 적용하지 않도록
-`cache-provider: basic`으로 오픈소스 캐시를 사용합니다.
-
-## 주요 task
-
-| 명령                           | 역할                                                                |
-|--------------------------------|---------------------------------------------------------------------|
-| `./gradlew build`              | 라이브러리 빌드 및 기본 검증(`check`)                               |
-| `./gradlew test`               | Kotlin 단위 테스트                                                  |
-| `./gradlew check`              | 포맷 검사 및 Kotlin 단위 테스트. Ruby 불필요                        |
-| `./gradlew ktfmtCheck`         | Kotlin 소스 포맷 검사                                               |
-| `./gradlew ktfmtFormat`        | Kotlin 소스 포맷 적용                                               |
-| `./gradlew ktfmtCheckScripts`  | Gradle Kotlin DSL 파일 포맷 검사                                    |
-| `./gradlew ktfmtFormatScripts` | Gradle Kotlin DSL 파일 포맷 적용                                    |
-| `./gradlew clean`              | `build/` 디렉터리 삭제                                              |
-| `./gradlew liquidSpecInstall`  | 로컬 Bundler 저장 경로 설정 및 lockfile에 고정된 runner 의존성 설치 |
-| `./gradlew liquidSpecTest`     | `conformance/required-specs.txt`의 필수 upstream 검사(Drop 포함)    |
-| `./gradlew liquidSpecReport`   | 기본 `basics` suite의 호환성 보고서 생성                            |
-
-`check`와 `liquidSpecTest`는 독립적입니다. 기본 검증에는 Ruby가 필요하지 않습니다.
-호환성 검사에는 Ruby 4.0과 Bundler가 필요하며, Bundler 버전은 `conformance/Gemfile.lock`에 명시되어 있습니다.
-`liquidSpecInstall`은 검증 task의 의존 작업이 아니므로 최초 호환성 검사 전에 직접 실행해야 합니다.
-설치 작업은 `PATH`에서 Ruby와 Bundler를 찾을 수 있어야 합니다.
-설치된 의존성은 `conformance/vendor/bundle`에 저장되며, `clean`으로 삭제되지 않습니다.
-
-`liquidSpecTest`는 `conformance/required-specs.txt`에 지정한 모든 필수 검사를 실행하며, 실패하거나 누락된 검사가 있으면 실패합니다.
-새 기능의 호환성을 필수 검사에 추가할 때는 이 목록에 spec 이름을 추가합니다. 기능별 Gradle task를 만들 필요는 없습니다.
-`liquidSpecReport`는 호환성 실패 자체로는 실패하지 않지만, runner 비정상 종료나 잘못된 보고서 등 실행 오류는 실패로 처리합니다.
-
-### 실행 예시
-
-```sh
-# 기본 검증
-./gradlew check
-
-# 최초 호환성 검사 전 의존성 설치
-./gradlew liquidSpecInstall
-
-# 기본 검증과 필수 호환성 검사를 함께 실행
-./gradlew check liquidSpecTest
-
-# basics suite의 호환성 보고서 생성
-./gradlew liquidSpecReport
-
-# default suite 전체의 보고서 생성 (제외한 capability는 계속 제외)
-./gradlew liquidSpecReport -PliquidSpecSuite=all
-
-# 별도 선택이 필요한 strict2 parser-error suite
-./gradlew liquidSpecReport -PliquidSpecSuite=parser_errors
-```
-
-호환성 보고서는 `build/reports/liquid-spec/required.json`과 `full.json`에 저장됩니다.
-Kotlin 단위 테스트 보고서는 `build/reports/tests/test/`에 저장됩니다.
+[MIT 라이선스](LICENSE)를 사용합니다. 외부 구성요소의 고지는 [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES)에 있습니다.
