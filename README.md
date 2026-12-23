@@ -15,7 +15,9 @@ liquid-kt는 Kotlin이나 Java 애플리케이션에서 Liquid 템플릿을 렌�
 ```
 
 빌드 결과는 `build/libs/liquid-kt-0.1.0-SNAPSHOT.jar`에 생성됩니다.
+
 Gradle 앱에서 로컬 체크아웃을 사용하려면 앱의 `settings.gradle.kts`에 다음을 추가합니다.
+
 경로는 앱의 설정 파일을 기준으로 지정합니다.
 
 ```kotlin
@@ -59,7 +61,9 @@ class Main {
 ```
 
 `compile`이 템플릿을 파싱하고 `render`가 전달받은 변수로 결과 문자열을 만듭니다.
+
 파싱한 템플릿을 다른 변수 맵으로 다시 렌더링할 수 있습니다.
+
 변수에는 문자열, 숫자, 불리언, 리스트, 배열, 맵, `LiquidDrop` 등을 넘길 수 있습니다.
 
 ## 템플릿 문법
@@ -116,8 +120,9 @@ class Main {
 
 ### 날짜와 시간대
 
-`date` 필터는 `"now"`·`"today"`, Unix timestamp, 날짜 문자열, `Instant`·`ZonedDateTime` 등 JVM 날짜 값을 받습니다. 출력 형식은 Ruby의
-`strftime` 지시자를 사용합니다.
+`date` 필터는 `"now"`·`"today"`, Unix timestamp, 날짜 문자열, `Instant`·`ZonedDateTime` 등 JVM 날짜 값을 받습니다.
+
+출력 형식은 Ruby의 `strftime` 지시자를 사용합니다.
 
 ```kotlin
 import com.m0n5t3r.liquid.LiquidTemplate
@@ -155,10 +160,10 @@ println(template.render(env, fileSystem = files))
 | 변수 범위 | 호출한 템플릿의 변수를 읽으며 `assign`도 호출한 쪽에 반영 | 렌더링 환경과 명시적으로 전달한 인자를 사용하며 내부 `assign`은 격리      |
 | 반복      | 배열을 전달하면 원소마다 실행                             | `render 'card' for products as item`으로 원소마다 실행하고 `forloop` 제공 |
 
-`LiquidFileSystem.of`는 이름을 대소문자 구분 없이 조회하고, 이름에 빠진 `.liquid` 확장자를 보완합니다.
-`..` 같은 경로 구성요소는 그대로 비교합니다.
-직접 구현할 때는 부분 템플릿이 없으면 `read`에서 `null`을 반환합니다.
-정상적으로 읽고 파싱한 부분 템플릿은 렌더링 한 번 동안 이름별로 캐시합니다.
+- `LiquidFileSystem.of`는 이름을 대소문자 구분 없이 조회하고, 이름에 빠진 `.liquid` 확장자를 보완합니다.
+- `..` 같은 경로 구성요소는 그대로 비교합니다.
+- 직접 구현할 때는 부분 템플릿이 없으면 `read`에서 `null`을 반환합니다.
+- 정상적으로 읽고 파싱한 부분 템플릿은 렌더링 한 번 동안 이름별로 캐시합니다.
 
 ## 호스트 객체 노출
 
@@ -181,15 +186,15 @@ println(template.render(mapOf("product" to ProductDrop("Keyboard", 100))))
 // Keyboard: 100
 ```
 
-`toLiquid()`는 속성 조회 전에 객체를 변환할 때, `toLiquidValue()`는 출력이나 필터에서 사용할 값을 제공할 때 구현합니다.
-값 변환 후에도 Drop이 남으면 `toLiquidString()`으로 출력합니다.
-`Iterable`을 함께 구현하면 `for`에서 반복할 수 있습니다.
+- `toLiquid()`는 속성 조회 전에 객체를 변환할 때, `toLiquidValue()`는 출력이나 필터에서 사용할 값을 제공할 때 구현합니다.
+- 값 변환 후에도 Drop이 남으면 `toLiquidString()`으로 출력합니다.
+- `Iterable`을 함께 구현하면 `for`에서 반복할 수 있습니다.
 
 ## Inline 렌더링 오류
 
-기본 렌더링 호출은 오류가 발생하면 예외를 던집니다.
-`errors`에 변경 가능한 목록을 전달하면 오류 문구를 결과에 넣고 이후 노드를 계속 렌더링합니다.
-예외는 발생 순서대로 목록에 추가됩니다.
+- 기본 렌더링 호출은 오류가 발생하면 예외를 던집니다.
+- `errors`에 변경 가능한 목록을 전달하면 오류 문구를 결과에 넣고 이후 노드를 계속 렌더링합니다.
+- 예외는 발생 순서대로 목록에 추가됩니다.
 
 ```kotlin
 import com.m0n5t3r.liquid.LiquidException
@@ -201,14 +206,16 @@ println(template.render(errors = errors))
 // ALiquid error (line 1): divided by 0B
 ```
 
-부분 템플릿 내부의 inline 오류에는 파일 이름과 줄 번호가 표시됩니다.
-`compile(source, lineNumbers = false)`는 이 위치 표시를 끕니다.
-최상위 템플릿의 문법 오류는 `compile`에서 `LiquidParseException`으로 전달됩니다.
+- 부분 템플릿 내부의 inline 오류에는 파일 이름과 줄 번호가 표시됩니다.
+- `compile(source, lineNumbers = false)`는 이 위치 표시를 끕니다.
+- 최상위 템플릿의 문법 오류는 `compile`에서 `LiquidParseException`으로 전달됩니다.
 
 ## 리소스 한도
 
 `LiquidResourceLimits`는 출력 크기와 렌더링 작업량을 제한합니다.
+
 한도를 넘으면 기본 모드에서 `LiquidResourceLimitException`을 던집니다.
+
 Inline 모드에서는 예외를 수집하고 전체 결과를 `Liquid error: Memory limits exceeded`로 반환합니다.
 
 ```kotlin
@@ -253,9 +260,11 @@ Liquid 호환성 검사에는 Ruby 4.0과 Bundler가 필요합니다. 최초 실
 | 필수 `parser_errors` spec |             1,905건 통과 |
 | 전체 `all` 호환성 보고서  | 4,318건 통과, 4건 불일치 |
 
-`liquidSpecTest`는 [필수 동작 검사](conformance/required-specs.txt)와 [필수 파서 오류 검사](conformance/required-parser-errors.txt)를
-실행합니다. 지정한 검사가 실패하거나 누락되면 빌드가 실패합니다. `liquidSpecReport`는 기본적으로 `basics` suite를 실행하고, `-PliquidSpecSuite=all`로 전체 보고서를
-생성합니다. 보고서의 호환성 불일치는 JSON에 기록됩니다. 보고서는 `build/reports/liquid-spec/`에 저장됩니다.
+- `liquidSpecTest`는 [필수 동작 검사](conformance/required-specs.txt)와 [필수 파서 오류 검사](conformance/required-parser-errors.txt)를
+  실행합니다.
+- 지정한 검사가 실패하거나 누락되면 빌드가 실패합니다.
+- `liquidSpecReport`는 기본적으로 `basics` suite를 실행하고, `-PliquidSpecSuite=all`로 전체 보고서를 생성합니다.
+- 보고서의 호환성 불일치는 JSON에 기록됩니다. 보고서는 `build/reports/liquid-spec/`에 저장됩니다.
 
 ### 호환성 범위
 
@@ -279,6 +288,7 @@ Liquid 호환성 검사에는 Ruby 4.0과 Bundler가 필요합니다. 최초 실
 ### Unicode 데이터 갱신
 
 [Unicode 생성기](scripts/generate_unicode.py)는 고정한 Unicode 원본을 검증한 뒤 테이블을 생성합니다.
+
 저장소 루트에서 `uv`로 재생성하거나 일치 여부를 확인합니다.
 
 ```sh
