@@ -14,7 +14,7 @@ class ForLoopDropTest {
 
     @Test
     fun `integer loop metadata transitions from first to last item`() {
-        val loop = ForLoopDrop(3, null)
+        val loop = ForLoopDrop("x-items", 3, null)
         assertEquals("1|0|3|2|true|false|3", metadata(loop))
         loop.advance()
         assertEquals("2|1|2|1|false|false|3", metadata(loop))
@@ -24,15 +24,15 @@ class ForLoopDropTest {
 
     @Test
     fun `single item BigInteger length retains first and last metadata`() {
-        assertEquals("1|0|1|0|true|true|1", metadata(ForLoopDrop(BigInteger.ONE, null)))
+        assertEquals("1|0|1|0|true|true|1", metadata(ForLoopDrop("x-items", BigInteger.ONE, null)))
     }
 
     @Test
     fun `reverse indices stay exact across integer length boundary`() {
-        val intLoop = ForLoopDrop(Int.MAX_VALUE, null)
-        val maxIntLoop = ForLoopDrop(BigInteger("2147483647"), null)
-        val largeLoop = ForLoopDrop(BigInteger("2147483648"), null)
-        val hugeLoop = ForLoopDrop(BigInteger("1000000000000000000000000"), null)
+        val intLoop = ForLoopDrop("x-items", Int.MAX_VALUE, null)
+        val maxIntLoop = ForLoopDrop("x-items", BigInteger("2147483647"), null)
+        val largeLoop = ForLoopDrop("x-items", BigInteger("2147483648"), null)
+        val hugeLoop = ForLoopDrop("x-items", BigInteger("1000000000000000000000000"), null)
 
         assertEquals("1|0|2147483647|2147483646|true|false|2147483647", metadata(intLoop))
         assertEquals("1|0|2147483647|2147483646|true|false|2147483647", metadata(maxIntLoop))

@@ -142,9 +142,29 @@ class LiquidTemplateTest {
     }
 
     @Test
-    fun `empty expression throws parse exception`() {
-        val error = assertFailsWith<LiquidParseException> { LiquidTemplate.compile("{{ }}") }
-        assertEquals(1, error.line)
+    fun `blank output renders nothing`() {
+        assertEquals(
+            "a  b|x|y",
+            LiquidTemplate.compile("a {{}} b|{{ }}x|{% if true %}{{\n\t}}y{% endif %}").render(),
+        )
+    }
+
+    @Test
+    fun `blank output with whitespace control trims both sides`() {
+        assertEquals("ab", LiquidTemplate.compile("a {{-}} b").render())
+        assertEquals("ab", LiquidTemplate.compile("a {{- -}} b").render())
+    }
+
+    @Test
+    fun `output with only non-Ruby whitespace still throws parse exception`() {
+        val error =
+            assertFailsWith<LiquidParseException> { LiquidTemplate.compile("x\n{{\u00a0}}") }
+        assertEquals(2, error.line)
+    }
+
+    @Test
+    fun `output with filter but no value throws parse exception`() {
+        assertFailsWith<LiquidParseException> { LiquidTemplate.compile("{{ | upcase }}") }
     }
 
     @Test
@@ -213,7 +233,9 @@ class LiquidTemplateTest {
     fun `mixed integer and decimal values preserve precision in addition and equality`() {
         val integer = "999999999999999999999999"
         val template =
-            LiquidTemplate.compile("{{ $integer | plus: 0.5 }}|{{ $integer == $integer.0 }}")
+            LiquidTemplate.compile(
+                "{{ $integer | plus: 0.5 }}|{% if $integer == $integer.0 %}true{% endif %}"
+            )
         assertEquals("$integer.5|true", template.render())
     }
 
@@ -224,5 +246,34 @@ class LiquidTemplateTest {
                 LiquidTemplate.compile("{{ 'first\nsecond'\n. }}")
             }
         assertEquals(3, error.line)
+    }
+
+    // Expected values were rendered with the reference Ruby Liquid 5.14.
+    @Test
+    fun `host floats render with Ruby's Float#to_s layout`() {
+        assertEquals(
+            "10000000.0|1.0e-05|1.0e+15|123456789012345.6|-2.5e-07|0.0001|1.0e+200.5",
+            LiquidTemplate.compile("{{ a }}|{{ b }}|{{ c }}|{{ d }}|{{ e }}|{{ f }}|{{ g }}")
+                .render(
+                    mapOf(
+                        "a" to 1.0e7,
+                        "b" to 1.0e-5,
+                        "c" to 1.0e15,
+                        "d" to 123456789012345.6,
+                        "e" to -2.5e-7,
+                        "f" to 0.0001,
+                        "g" to listOf(1.0e20, 0.5),
+                    )
+                ),
+        )
+    }
+
+    @Test
+    fun `host floating point zero retains its sign`() {
+        assertEquals(
+            "-0.0|-0.0|0.0",
+            LiquidTemplate.compile("{{ double }}|{{ float }}|{{ positive }}")
+                .render(mapOf("double" to -0.0, "float" to -0.0f, "positive" to 0.0)),
+        )
     }
 }

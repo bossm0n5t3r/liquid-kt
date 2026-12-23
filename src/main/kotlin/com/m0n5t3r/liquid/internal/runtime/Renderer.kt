@@ -1,8 +1,10 @@
 package com.m0n5t3r.liquid.internal.runtime
 
 import com.m0n5t3r.liquid.LiquidDrop
+import com.m0n5t3r.liquid.LiquidFileSystem
 import com.m0n5t3r.liquid.LiquidRenderException
 import com.m0n5t3r.liquid.internal.runtime.drop.ForLoopDrop
+import com.m0n5t3r.liquid.internal.runtime.drop.TableRowLoopDrop
 import com.m0n5t3r.liquid.internal.runtime.drop.convertDrop
 import com.m0n5t3r.liquid.internal.runtime.drop.liquidValue
 import com.m0n5t3r.liquid.internal.syntax.AssignNode
@@ -12,43 +14,61 @@ import com.m0n5t3r.liquid.internal.syntax.CounterNode
 import com.m0n5t3r.liquid.internal.syntax.CycleNode
 import com.m0n5t3r.liquid.internal.syntax.ExpressionNode
 import com.m0n5t3r.liquid.internal.syntax.ForNode
+import com.m0n5t3r.liquid.internal.syntax.IfChangedNode
 import com.m0n5t3r.liquid.internal.syntax.IfNode
+import com.m0n5t3r.liquid.internal.syntax.IncludeNode
 import com.m0n5t3r.liquid.internal.syntax.InterruptNode
 import com.m0n5t3r.liquid.internal.syntax.Node
 import com.m0n5t3r.liquid.internal.syntax.OutputNode
+import com.m0n5t3r.liquid.internal.syntax.RenderNode
 import com.m0n5t3r.liquid.internal.syntax.RootNode
+import com.m0n5t3r.liquid.internal.syntax.SilentNode
+import com.m0n5t3r.liquid.internal.syntax.TableRowNode
 import com.m0n5t3r.liquid.internal.syntax.TextNode
 import com.m0n5t3r.liquid.internal.syntax.Variable
 import java.math.BigDecimal
 import java.math.BigInteger
+import java.time.Clock
 import java.util.IdentityHashMap
 
-internal fun render(root: RootNode, environment: Map<String, Any?>): String = buildString {
-    renderNodes(root.children, RenderContext(environment))
+internal fun render(
+    root: RootNode,
+    environment: Map<String, Any?>,
+    clock: Clock,
+    fileSystem: LiquidFileSystem?,
+    resources: ResourceTracker? = null,
+): String {
+    resources?.start(1)
+    val context = RenderContext(environment, clock, PartialCache(fileSystem), resources = resources)
+    return buildString { renderNodes(root.children, context, 1) }
 }
 
-private fun StringBuilder.renderNodes(nodes: List<Node>, context: RenderContext) {
+/**
+ * Mirrors Liquid::BlockBody#render_to_output_buffer. [line] is the line of the tag that owns the
+ * block, which a resource limit error reports.
+ */
+private fun StringBuilder.renderNodes(nodes: List<Node>, context: RenderContext, line: Int) {
+    val resources = context.resources
+    resources?.addRenderScore(nodes.size.toLong(), line)
     for (node in nodes) {
         when (node) {
             is InterruptNode -> context.pushInterrupt(node)
             is TextNode -> {
                 append(node.text)
+                resources?.addWrite(this, line)
                 continue
             }
+            is SilentNode -> {}
             is OutputNode ->
                 appendValue(atLine(node.line) { evaluate(node.expression, context) }, node.line)
-            is IfNode -> {
-                val value =
-                    atLine(node.line) { liquidValue(evaluate(node.condition, context), node.line) }
-                renderNodes(
-                    if (isTruthy(value)) node.children else node.elseChildren,
-                    context,
-                )
-            }
+            is IfNode -> renderIf(node, context)
             is CaseNode -> renderCase(node, context)
             is ForNode -> renderLoop(node, context)
+            is TableRowNode -> renderTableRow(node, context)
             is CycleNode -> renderCycle(node, context)
             is CounterNode -> renderCounter(node, context)
+            is IncludeNode -> renderInclude(node, context)
+            is RenderNode -> renderPartial(node, context)
             is AssignNode -> {
                 val value =
                     atLine(node.line) {
@@ -59,45 +79,154 @@ private fun StringBuilder.renderNodes(nodes: List<Node>, context: RenderContext)
                         )
                     }
                 context.assign(node.name, value)
+                resources?.scoreAssignment(value, node.line)
+            }
+            is IfChangedNode -> {
+                val buffer = StringBuilder()
+                buffer.renderNodes(node.children, context, node.line)
+                resources?.release(buffer)
+                val output = buffer.toString()
+                if (output != context.lastIfChanged()) {
+                    context.saveIfChanged(output)
+                    append(output)
+                }
             }
             is CaptureNode -> {
-                val captured = buildString { renderNodes(node.children, context) }
-                context.assign(node.name, captured)
+                val buffer = StringBuilder()
+                if (resources == null) buffer.renderNodes(node.children, context, node.line)
+                else {
+                    resources.capture { buffer.renderNodes(node.children, context, node.line) }
+                    resources.release(buffer)
+                }
+                context.assign(node.name, buffer.toString())
             }
         }
+        // Like Liquid, an interrupt stops the block before the write is scored.
         if (context.hasInterrupt()) return
+        resources?.addWrite(this, line)
     }
 }
 
-private fun StringBuilder.renderCounter(node: CounterNode, context: RenderContext) {
-    atLine(node.line) {
-        val raw = context.counter(node.name)
+// Liquid's If renders one branch's block; an elsif is a branch of the same tag, not a block.
+private fun StringBuilder.renderIf(node: IfNode, context: RenderContext) {
+    var current = node
+    while (true) {
         val value =
-            when (raw) {
-                null,
-                false -> BigInteger.ZERO
-                is Byte,
-                is Short,
-                is Int,
-                is Long,
-                is BigInteger,
-                is Float,
-                is Double,
-                is BigDecimal -> number(raw as Number, node.line)
-                else ->
-                    throw LiquidRenderException("Counter '${node.name}' must be numeric", node.line)
-            }
-        val next =
-            when (value) {
-                is BigInteger ->
-                    if (node.decrement) value - BigInteger.ONE else value + BigInteger.ONE
-                is BigDecimal ->
-                    if (node.decrement) value - BigDecimal.ONE else value + BigDecimal.ONE
-                else -> error("Numeric conversion must return BigInteger or BigDecimal")
-            }
-        context.saveCounter(node.name, next)
-        appendValue(if (node.decrement) next else value, node.line)
+            atLine(current.line) { liquidValue(evaluate(current.condition, context), current.line) }
+        val branch = if (isTruthy(value)) current.children else current.elseChildren
+        val elsif = branch.singleOrNull()
+        if (elsif is IfNode && elsif.elsif) {
+            current = elsif
+            continue
+        }
+        renderNodes(branch, context, current.line)
+        return
     }
+}
+
+// A partial renders as a template of its own, so Liquid's Template#render starts its scores over.
+private fun StringBuilder.renderPartialRoot(nodes: List<Node>, context: RenderContext, line: Int) {
+    context.resources?.start(line)
+    renderNodes(nodes, context, 1)
+}
+
+// Mirrors Liquid::Include#render_to_output_buffer: the partial shares the caller's context in a
+// new scope, so it sees outer variables, its assignments leak out, and interrupts propagate.
+private fun StringBuilder.renderInclude(node: IncludeNode, context: RenderContext) {
+    if (context.includeDisabled) {
+        throw LiquidRenderException("include usage is not allowed in this context", node.line)
+    }
+    val name =
+        atLine(node.line) { evaluate(node.name, context) } as? String
+            ?: throw LiquidRenderException(
+                "Argument error in tag 'include' - Illegal template name",
+                node.line,
+            )
+    val partial = context.partials.load(name, node.line)
+    val variableName = node.alias ?: name.substringAfterLast('/')
+    val variable =
+        if (node.variable != null) partialValue(node.variable, context, node.line)
+        else context.variable(name)
+    context.enterPartial(node.line)
+    val scope = mutableMapOf<String, Any?>()
+    context.push(scope)
+    try {
+        // Each attribute is visible to the ones after it.
+        for ((key, expression) in node.attributes) {
+            scope[key] = partialValue(expression, context, node.line)
+        }
+        val items =
+            when (variable) {
+                is List<*> -> variable
+                is Array<*> -> variable.asList()
+                else -> null
+            }
+        if (items == null) {
+            scope[variableName] = variable
+            renderPartialRoot(partial.children, context, node.line)
+        } else {
+            for (item in items) {
+                scope[variableName] = item
+                renderPartialRoot(partial.children, context, node.line)
+                if (context.hasInterrupt()) break
+            }
+        }
+    } finally {
+        context.pop()
+        context.exitPartial()
+    }
+}
+
+// Mirrors Liquid::Render#render_tag: each render runs in a fresh isolated context that sees only
+// the environment and the attributes, which are evaluated in the caller's context.
+private fun StringBuilder.renderPartial(node: RenderNode, context: RenderContext) {
+    val partial = context.partials.load(node.name, node.line)
+    val variableName = node.alias ?: node.name.substringAfterLast('/')
+    val variable = node.variable?.let { partialValue(it, context, node.line) }
+
+    fun renderOnce(value: Any?, forloop: ForLoopDrop?) {
+        val inner = context.isolatedSubcontext(node.line)
+        if (forloop != null) inner.assign("forloop", forloop)
+        for ((key, expression) in node.attributes) {
+            inner.assign(key, partialValue(expression, context, node.line))
+        }
+        if (value != null) inner.assign(variableName, value)
+        renderPartialRoot(partial.children, inner, node.line)
+        forloop?.advance()
+    }
+
+    val items = if (node.isFor) renderItems(variable) else null
+    if (items == null) {
+        renderOnce(variable, null)
+        return
+    }
+    val forloop = ForLoopDrop(node.name, items.second, null)
+    for (item in items.first) renderOnce(item, forloop)
+}
+
+private fun partialValue(expression: ExpressionNode, context: RenderContext, line: Int): Any? =
+    atLine(line) { convertDrop(evaluate(expression, context), line, materialize = false) }
+
+// `render ... for` iterates what Ruby can both `each` and `count`; anything else renders once.
+private fun renderItems(value: Any?): Pair<Sequence<Any?>, BigInteger>? =
+    when (value) {
+        is List<*> -> value.asSequence() to BigInteger.valueOf(value.size.toLong())
+        is Array<*> -> value.asSequence() to BigInteger.valueOf(value.size.toLong())
+        is Map<*, *> ->
+            value.entries.asSequence().map { listOf(it.key, it.value) } to
+                BigInteger.valueOf(value.size.toLong())
+        is LiquidRange -> value.asSequence() to value.length
+        is Iterable<*> ->
+            value.toList().let { it.asSequence() to BigInteger.valueOf(it.size.toLong()) }
+        else -> null
+    }
+
+// Counters start from zero and only ever hold integers, since no variable seeds them.
+private fun StringBuilder.renderCounter(node: CounterNode, context: RenderContext) {
+    val value = context.counter(node.name) ?: BigInteger.ZERO
+    val next = if (node.decrement) value - BigInteger.ONE else value + BigInteger.ONE
+    context.saveCounter(node.name, next)
+    append(if (node.decrement) next else value)
 }
 
 private fun StringBuilder.renderCycle(node: CycleNode, context: RenderContext) {
@@ -190,21 +319,20 @@ private fun cycleGroupKey(
 
 private fun StringBuilder.renderCase(node: CaseNode, context: RenderContext) {
     var matched = false
-    for (branch in node.branches) {
-        if (branch.candidates.isEmpty()) {
-            if (!matched) renderNodes(branch.children, context)
+    for ((candidates, children, line) in node.branches) {
+        if (candidates.isEmpty()) {
+            if (!matched) renderNodes(children, context, line)
             continue
         }
-        for (candidate in branch.candidates) {
+        for (candidate in candidates) {
             // Each candidate is an independent condition, not a switch membership test.
             // Re-evaluate the subject after prior bodies may have changed assignments.
             val left =
                 atLine(node.line) { liquidValue(evaluate(node.expression, context), node.line) }
-            val right =
-                atLine(branch.line) { liquidValue(evaluate(candidate, context), branch.line) }
-            if (atLine(branch.line) { liquidEquals(left, right) }) {
+            val right = atLine(line) { liquidValue(evaluate(candidate, context), line) }
+            if (atLine(line) { liquidEquals(left, right) }) {
                 matched = true
-                renderNodes(branch.children, context)
+                renderNodes(children, context, line)
             }
         }
     }
@@ -225,6 +353,8 @@ private fun StringBuilder.renderLoop(node: ForNode, context: RenderContext) {
     val items =
         when (value) {
             is LiquidRange -> emptyList()
+            // A string is one item, whatever the offset and limit.
+            is String -> if (value.isEmpty()) emptyList() else listOf(value)
             is List<*> -> value
             is Array<*> -> value.asList()
             is Map<*, *> ->
@@ -239,7 +369,9 @@ private fun StringBuilder.renderLoop(node: ForNode, context: RenderContext) {
             else -> emptyList()
         }
     val buffered =
-        value is Map<*, *> || (value is Iterable<*> && value !is List<*> && range == null)
+        value is Map<*, *> ||
+            value is String ||
+            (value is Iterable<*> && value !is List<*> && range == null)
     val sourceLength = range?.length ?: BigInteger.valueOf(items.size.toLong())
     val finish = if (buffered) sourceLength else (to ?: sourceLength).min(sourceLength)
     val segmentStart = if (buffered) BigInteger.ZERO else start
@@ -247,11 +379,11 @@ private fun StringBuilder.renderLoop(node: ForNode, context: RenderContext) {
     context.saveLoopOffset(node.continuationKey, from + length)
     val isEmpty = length.signum() == 0
     if (isEmpty) {
-        renderNodes(node.elseChildren, context)
+        renderNodes(node.elseChildren, context, node.line)
         return
     }
     val parent = context.get("forloop")
-    val loop = ForLoopDrop(length, parent)
+    val loop = ForLoopDrop(node.continuationKey, length, parent)
     val scope = mutableMapOf<String, Any?>(node.variable to null, "forloop" to loop)
     context.push(scope)
     try {
@@ -263,8 +395,10 @@ private fun StringBuilder.renderLoop(node: ForNode, context: RenderContext) {
             val step = if (node.reversed) BigInteger.ONE.negate() else BigInteger.ONE
             if (length.bitLength() < Int.SIZE_BITS) {
                 for (index in 0 until length.toInt()) {
+                    // Liquid::RangeSlice#each scores each value it takes.
+                    context.resources?.addRenderScore(1, node.line)
                     scope[node.variable] = item
-                    renderNodes(node.children, context)
+                    renderNodes(node.children, context, node.line)
                     loop.advance()
                     if (context.popInterrupt() == InterruptNode.BREAK) break
                     item += step
@@ -272,8 +406,9 @@ private fun StringBuilder.renderLoop(node: ForNode, context: RenderContext) {
             } else {
                 var remaining = length
                 while (remaining.signum() > 0) {
+                    context.resources?.addRenderScore(1, node.line)
                     scope[node.variable] = item
-                    renderNodes(node.children, context)
+                    renderNodes(node.children, context, node.line)
                     loop.advance()
                     if (context.popInterrupt() == InterruptNode.BREAK) break
                     remaining -= BigInteger.ONE
@@ -286,7 +421,7 @@ private fun StringBuilder.renderLoop(node: ForNode, context: RenderContext) {
             for (index in 0 until count) {
                 scope[node.variable] =
                     items[if (node.reversed) first + count - index - 1 else first + index]
-                renderNodes(node.children, context)
+                renderNodes(node.children, context, node.line)
                 loop.advance()
                 if (context.popInterrupt() == InterruptNode.BREAK) break
             }
@@ -295,6 +430,97 @@ private fun StringBuilder.renderLoop(node: ForNode, context: RenderContext) {
         context.pop()
     }
 }
+
+// Mirrors Liquid::TableRow#render_to_output_buffer.
+private fun StringBuilder.renderTableRow(node: TableRowNode, context: RenderContext) {
+    val value =
+        atLine(node.line) {
+            convertDrop(evaluate(node.collection, context), node.line, materialize = false)
+        }
+    if (value == null || value == false) return
+    val from = node.offset?.let { tableRowInteger(it, context, node.line) } ?: BigInteger.ZERO
+    val to = node.limit?.let { from + tableRowInteger(it, context, node.line) }
+    // Ranges are sliced arithmetically; everything else is sliced while iterating.
+    val range = value as? LiquidRange
+    val items: List<Any?>
+    val length: BigInteger
+    if (range != null) {
+        val start = from.max(BigInteger.ZERO)
+        val finish = (to ?: range.length).min(range.length)
+        items = emptyList()
+        length = (finish - start).max(BigInteger.ZERO)
+    } else {
+        items =
+            atLine(node.line) {
+                when (value) {
+                    // A string is one item, whatever the offset and limit.
+                    is String -> if (value.isEmpty()) emptyList() else listOf(value)
+                    is Array<*> -> selectItems(value.asList(), from, to)
+                    is Map<*, *> ->
+                        selectItems(value.entries.map { listOf(it.key, it.value) }, from, to)
+                    is Iterable<*> -> selectItems(value, from, to)
+                    else -> emptyList()
+                }
+            }
+        length = BigInteger.valueOf(items.size.toLong())
+    }
+    val cols = node.cols?.let { tableRowInteger(it, context, node.line) } ?: length
+    val resources = context.resources
+    append("<tr class=\"row1\">\n")
+    resources?.addWrite(this, node.line)
+    val loop = TableRowLoopDrop(length, cols)
+    val scope = mutableMapOf<String, Any?>(node.variable to null, "tablerowloop" to loop)
+    context.push(scope)
+    try {
+        val first = range?.let { it.start + from.max(BigInteger.ZERO) }
+        var index = BigInteger.ZERO
+        while (index < length) {
+            if (first != null) resources?.addRenderScore(1, node.line)
+            scope[node.variable] = if (first != null) first + index else items[index.toInt()]
+            append("<td class=\"col${loop.col}\">")
+            renderNodes(node.children, context, node.line)
+            append("</td>")
+            resources?.addWrite(this, node.line)
+            if (context.popInterrupt() == InterruptNode.BREAK) break
+            if (loop.colLast && !loop.last) {
+                append("</tr>\n<tr class=\"row${loop.row + BigInteger.ONE}\">")
+                resources?.addWrite(this, node.line)
+            }
+            loop.advance()
+            index += BigInteger.ONE
+        }
+    } finally {
+        context.pop()
+    }
+    append("</tr>\n")
+    resources?.addWrite(this, node.line)
+}
+
+// Liquid converts tablerow attributes with Ruby's `to_i`, so most strings become 0.
+private fun tableRowInteger(
+    expression: ExpressionNode,
+    context: RenderContext,
+    line: Int,
+): BigInteger =
+    atLine(line) {
+        when (val value = liquidValue(evaluate(expression, context), line)) {
+            null -> BigInteger.ZERO
+            is Byte,
+            is Short,
+            is Int,
+            is Long -> BigInteger.valueOf((value as Number).toLong())
+            is BigInteger -> value
+            is BigDecimal -> value.toBigInteger()
+            is Float,
+            is Double ->
+                (value as Number).toDouble().let {
+                    if (it.isFinite()) BigDecimal(it).toBigInteger()
+                    else throw LiquidRenderException("invalid integer", line)
+                }
+            is String -> leadingInteger(value)
+            else -> throw LiquidRenderException("invalid integer", line)
+        }
+    }
 
 private fun loopInteger(
     expression: ExpressionNode?,

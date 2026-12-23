@@ -5,7 +5,7 @@ import java.math.BigInteger
 
 internal sealed interface Token
 
-internal data class TString(val value: String, val line: Int) : Token
+internal data class TString(val value: String, val line: Int, val quote: Char = '\'') : Token
 
 internal data class TInteger(val value: BigInteger, val line: Int) : Token
 
@@ -39,10 +39,20 @@ internal data class TEqualEqual(val line: Int) : Token
 
 internal data class TNotEqual(val line: Int) : Token
 
+internal data class TLess(val line: Int) : Token
+
+internal data class TLessEqual(val line: Int) : Token
+
+internal data class TGreater(val line: Int) : Token
+
+internal data class TGreaterEqual(val line: Int) : Token
+
 internal data class TEmpty(val line: Int) : Token
 
 internal data class TBlank(val line: Int) : Token
 
 internal data class TEof(val line: Int) : Token
 
-internal data class TAssign(val line: Int) : Token
+internal data class TDash(val line: Int) : Token
+
+internal data class TQuestion(val line: Int) : Token

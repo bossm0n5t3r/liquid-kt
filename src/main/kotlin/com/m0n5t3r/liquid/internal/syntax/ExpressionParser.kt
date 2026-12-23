@@ -1,12 +1,21 @@
 package com.m0n5t3r.liquid.internal.syntax
 
 import com.m0n5t3r.liquid.LiquidParseException
+import com.m0n5t3r.liquid.internal.runtime.rubyInspect
 import kotlin.reflect.KClass
 
 internal fun parseExpression(expression: String, startLine: Int): ExpressionNode {
     val tokens = tokenizeExpression(expression, startLine)
     val parser = ExpressionParser(tokens)
     val node = parser.parseExpression()
+    parser.expect(TEof(0))
+    return node
+}
+
+internal fun parseCondition(expression: String, startLine: Int): ExpressionNode {
+    val tokens = tokenizeExpression(expression, startLine)
+    val parser = ExpressionParser(tokens)
+    val node = parser.parseCondition()
     parser.expect(TEof(0))
     return node
 }
@@ -47,8 +56,28 @@ internal class ExpressionParser(private val tokens: List<Token>) {
         return advance()
     }
 
+    // Liquid's strict2 grammar: an output is one value and its filters, a condition is
+    // comparisons joined by and/or with no filters, and tag operands are single values.
     internal fun parseExpression(): ExpressionNode =
-        parseFilterChain(parseComparison(), assignment = false)
+        parseFilterChain(parsePrimary(), assignment = false)
+
+    internal fun parseCondition(): ExpressionNode = parseLogical()
+
+    /** A single value: a literal, range or variable lookup, as Liquid's `safe_parse_expression`. */
+    internal fun parseOperand(): ExpressionNode = parsePrimary()
+
+    private fun parseLogical(): ExpressionNode {
+        val left = parseComparison()
+        val line = tokenLine(current())
+        val operator =
+            when {
+                matchIdentifier("and") -> LogicalOperator.AND
+                matchIdentifier("or") -> LogicalOperator.OR
+                else -> return left
+            }
+        // Liquid groups condition chains from the right, without and/or precedence.
+        return LogicalExpression(left, operator, parseLogical(), line)
+    }
 
     internal fun parseValueExpression(comparisonLiterals: Boolean = false): ExpressionNode =
         when {
@@ -72,32 +101,46 @@ internal class ExpressionParser(private val tokens: List<Token>) {
             val pipeLine = tokenLine(tokens[position - 1])
             val filterName = consumeIdentifier()
             val arguments = mutableListOf<ExpressionNode>()
-            if (match(TColon::class)) {
-                if (!assignment || !endOfFilterArguments()) {
+            val keywordArguments = linkedMapOf<String, ExpressionNode>()
+            fun parseArgument() {
+                val token = current()
+                if (token is TIdentifier && tokens[position + 1] is TColon) {
+                    advance()
+                    advance()
+                    keywordArguments[token.name] = parseFilterArgument(assignment)
+                } else {
                     arguments.add(parseFilterArgument(assignment))
-                    while (match(TComma::class)) {
-                        if (assignment && endOfFilterArguments()) break
-                        arguments.add(parseFilterArgument(assignment))
-                    }
                 }
             }
-            node = FilterExpression(node, filterName, arguments, pipeLine)
+            // Like Liquid's strict2 parser, `filter:` may have no arguments and a trailing comma.
+            if (match(TColon::class) && !endOfFilterArguments()) {
+                parseArgument()
+                while (match(TComma::class) && !endOfFilterArguments()) parseArgument()
+            }
+            node = FilterExpression(node, filterName, arguments, pipeLine, keywordArguments)
         }
         return node
     }
 
-    private fun parseFilterArgument(assignment: Boolean): ExpressionNode =
-        if (assignment) parsePrimary(assignment = true) else parseComparison()
+    private fun parseFilterArgument(assignment: Boolean): ExpressionNode = parsePrimary(assignment)
 
     private fun endOfFilterArguments(): Boolean = current() is TPipe || current() is TEof
 
     private fun parseComparison(): ExpressionNode {
-        var node = parsePrimary()
-        when {
-            match(TEqualEqual::class) -> node = BinaryExpression(node, "==", parsePrimary())
-            match(TNotEqual::class) -> node = BinaryExpression(node, "!=", parsePrimary())
-        }
-        return node
+        val left = parsePrimary()
+        val line = tokenLine(current())
+        val operator =
+            when {
+                match(TEqualEqual::class) -> ComparisonOperator.EQUAL
+                match(TNotEqual::class) -> ComparisonOperator.NOT_EQUAL
+                match(TLess::class) -> ComparisonOperator.LESS
+                match(TLessEqual::class) -> ComparisonOperator.LESS_EQUAL
+                match(TGreater::class) -> ComparisonOperator.GREATER
+                match(TGreaterEqual::class) -> ComparisonOperator.GREATER_EQUAL
+                matchIdentifier("contains") -> ComparisonOperator.CONTAINS
+                else -> return left
+            }
+        return BinaryExpression(left, operator, parsePrimary(), line)
     }
 
     private fun parsePrimary(assignment: Boolean = false): ExpressionNode {
@@ -138,9 +181,24 @@ internal class ExpressionParser(private val tokens: List<Token>) {
                 expect(TCloseParenthesis(0))
                 RangeExpression(start, end, token.line)
             }
-            is TIdentifier -> parseVariable(assignment)
+            is TIdentifier ->
+                if (token.name == "contains")
+                    throw LiquidParseException(
+                        "[:comparison, \"contains\"] is not a valid expression",
+                        token.line,
+                    )
+                else parseVariable(assignment)
+            // Liquid's strict2 rejects `['name']`; lax mode would read it as a variable.
+            is TOpenBracket ->
+                throw LiquidParseException(
+                    "Bare bracket access is not allowed. Use self['...'] instead",
+                    token.line,
+                )
             else ->
-                throw LiquidParseException("Unexpected token ${tokenName(token)}", tokenLine(token))
+                throw LiquidParseException(
+                    "${rubyToken(token)} is not a valid expression",
+                    tokenLine(token),
+                )
         }
     }
 
@@ -156,7 +214,7 @@ internal class ExpressionParser(private val tokens: List<Token>) {
                 token !is TIdentifier
         ) {
             throw LiquidParseException(
-                "Invalid expression type in range expression",
+                "${rubyToken(token)} is not a valid expression",
                 tokenLine(token),
             )
         }
@@ -173,10 +231,10 @@ internal class ExpressionParser(private val tokens: List<Token>) {
         while (true) {
             when {
                 match(TDot::class) -> {
-                    path.add(StringLiteral(consumeIdentifier()))
+                    path.add(PropertyName(consumeIdentifier(afterDot = true)))
                 }
                 match(TOpenBracket::class) -> {
-                    val key = if (assignment) parsePrimary(assignment = true) else parseComparison()
+                    val key = parsePrimary(assignment)
                     expect(TCloseBracket(0))
                     path.add(key)
                 }
@@ -186,43 +244,87 @@ internal class ExpressionParser(private val tokens: List<Token>) {
         return Variable(firstToken.name, path, firstToken.line)
     }
 
-    internal fun consumeIdentifier(): String {
+    internal fun atIdentifier(): Boolean = current() is TIdentifier
+
+    internal fun atComma(): Boolean = current() is TComma
+
+    // Liquid lexes `contains` as a comparison except right after a dot.
+    internal fun consumeIdentifier(afterDot: Boolean = false): String {
         val token = current()
-        if (token !is TIdentifier) {
-            throw LiquidParseException(
-                "Expected identifier but found ${tokenName(token)}",
-                tokenLine(token),
-            )
+        if (token !is TIdentifier || (!afterDot && token.name == "contains")) {
+            val found = if (token is TIdentifier) "comparison" else tokenName(token)
+            throw LiquidParseException("Expected id but found $found", tokenLine(token))
         }
         advance()
         return token.name
     }
 }
 
+// Token types as Liquid's lexer names them; Liquid has no keyword tokens, so keywords are ids.
 private fun tokenName(token: Token): String {
     return when (token) {
         is TString -> "string"
-        is TInteger -> "integer"
-        is TDecimal -> "decimal"
-        is TBoolean -> "boolean"
-        is TNil -> "nil"
-        is TEmpty -> "empty"
-        is TBlank -> "blank"
-        is TIdentifier -> "identifier"
-        is TPipe -> "'|'"
-        is TDot -> "'.'"
-        is TRange -> "'..'"
-        is TOpenParenthesis -> "'('"
-        is TCloseParenthesis -> "')'"
-        is TOpenBracket -> "'['"
-        is TCloseBracket -> "']'"
-        is TColon -> "':'"
-        is TComma -> "','"
-        is TEqualEqual -> "'=='"
-        is TNotEqual -> "'!='"
-        is TEof -> "end of expression"
-        is TAssign -> "'='"
+        is TInteger,
+        is TDecimal -> "number"
+        is TBoolean,
+        is TNil,
+        is TEmpty,
+        is TBlank -> "id"
+        // Liquid lexes `contains` as a comparison; expect() never runs right after a dot.
+        is TIdentifier -> if (token.name == "contains") "comparison" else "id"
+        is TPipe -> "pipe"
+        is TDot -> "dot"
+        is TRange -> "dotdot"
+        is TOpenParenthesis -> "open_round"
+        is TCloseParenthesis -> "close_round"
+        is TOpenBracket -> "open_square"
+        is TCloseBracket -> "close_square"
+        is TColon -> "colon"
+        is TComma -> "comma"
+        is TEqualEqual,
+        is TNotEqual,
+        is TLess,
+        is TLessEqual,
+        is TGreater,
+        is TGreaterEqual -> "comparison"
+        is TEof -> "end_of_string"
+        is TDash -> "dash"
+        is TQuestion -> "question"
     }
+}
+
+/** A token as Ruby inspects Liquid's `[type, text]` pair, e.g. `[:comma, ","]`. */
+internal fun rubyToken(token: Token): String {
+    val text =
+        when (token) {
+            is TString -> "${token.quote}${token.value}${token.quote}"
+            is TInteger -> token.value.toString()
+            is TDecimal -> token.value.toPlainString()
+            is TBoolean -> token.value.toString()
+            is TNil -> "nil"
+            is TEmpty -> "empty"
+            is TBlank -> "blank"
+            is TIdentifier -> token.name
+            is TPipe -> "|"
+            is TDot -> "."
+            is TRange -> ".."
+            is TOpenParenthesis -> "("
+            is TCloseParenthesis -> ")"
+            is TOpenBracket -> "["
+            is TCloseBracket -> "]"
+            is TColon -> ":"
+            is TComma -> ","
+            is TEqualEqual -> "=="
+            is TNotEqual -> "!="
+            is TLess -> "<"
+            is TLessEqual -> "<="
+            is TGreater -> ">"
+            is TGreaterEqual -> ">="
+            is TDash -> "-"
+            is TQuestion -> "?"
+            is TEof -> return "[:end_of_string]"
+        }
+    return "[:${tokenName(token)}, ${rubyInspect(text)}]"
 }
 
 private fun tokenLine(token: Token): Int {
@@ -246,7 +348,12 @@ private fun tokenLine(token: Token): Int {
         is TComma -> token.line
         is TEqualEqual -> token.line
         is TNotEqual -> token.line
+        is TLess -> token.line
+        is TLessEqual -> token.line
+        is TGreater -> token.line
+        is TGreaterEqual -> token.line
         is TEof -> token.line
-        is TAssign -> token.line
+        is TDash -> token.line
+        is TQuestion -> token.line
     }
 }

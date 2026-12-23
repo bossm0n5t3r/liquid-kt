@@ -3,16 +3,22 @@ package com.m0n5t3r.liquid.internal.runtime.drop
 import com.m0n5t3r.liquid.LiquidDrop
 import java.math.BigInteger
 
-internal class ForLoopDrop(private val length: Int, private val parent: Any?) : LiquidDrop {
+// [name] is Liquid's loop name: `variable-collection` for a for loop, the partial's for render.
+internal class ForLoopDrop(
+    private val name: String,
+    private val length: Int,
+    private val parent: Any?,
+) : LiquidDrop {
     private var index = 0
     private var largeLength: BigInteger? = null
     private var largeIndex = BigInteger.ZERO
 
     constructor(
+        name: String,
         length: BigInteger,
         parent: Any?,
-    ) : this(if (length.bitLength() <= 31) length.toInt() else 0, parent) {
-        if (length.bitLength() > 31) largeLength = length
+    ) : this(name, if (length.bitLength() < Int.SIZE_BITS) length.toInt() else 0, parent) {
+        if (length.bitLength() >= Int.SIZE_BITS) largeLength = length
     }
 
     fun advance() {
@@ -31,6 +37,7 @@ internal class ForLoopDrop(private val length: Int, private val parent: Any?) : 
                 "last" -> index == length - 1
                 "length" -> length
                 "parentloop" -> parent
+                "name" -> name
                 else -> null
             }
 
@@ -45,6 +52,7 @@ internal class ForLoopDrop(private val length: Int, private val parent: Any?) : 
             "last" -> largeIndex == length - BigInteger.ONE
             "length" -> length
             "parentloop" -> parent
+            "name" -> name
             else -> null
         }
     }

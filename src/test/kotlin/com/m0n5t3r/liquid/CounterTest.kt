@@ -6,6 +6,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
+// Expected values were rendered with the reference Ruby Liquid 5.14, with the environment passed
+// as `static_environments` like liquid-spec does.
 class CounterTest {
     private fun render(source: String, env: Map<String, Any?> = emptyMap()): String =
         LiquidTemplate.compile(source).render(env)
@@ -75,7 +77,8 @@ class CounterTest {
 
     @Test
     fun `counter lookup takes precedence over the original environment`() {
-        assertEquals("100101", render("{% increment x %}{{ x }}", mapOf("x" to 100)))
+        assertEquals("01", render("{% increment x %}{{ x }}", mapOf("x" to 100)))
+        assertEquals("501", render("{{ x }}{% increment x %}{{ x }}", mapOf("x" to 5)))
     }
 
     @Test
@@ -108,7 +111,7 @@ class CounterTest {
     @Test
     fun `assign shadows the counter for lookup`() {
         assertEquals(
-            "5100",
+            "0100",
             render(
                 "{% assign x = 100 %}{% increment x %}{{ x }}",
                 mapOf("x" to 5),
@@ -127,81 +130,31 @@ class CounterTest {
     }
 
     // ------------------------------------------------------------------------
-    // Environment seeds
+    // The environment never seeds a counter
     // ------------------------------------------------------------------------
 
     @Test
-    fun `nil and false environment seeds start the counter at zero`() {
-        assertEquals("01", render("{% increment v %}{% increment v %}", mapOf("v" to null)))
-        assertEquals("01", render("{% increment v %}{% increment v %}", mapOf("v" to false)))
-        assertEquals("-1-2", render("{% decrement v %}{% decrement v %}", mapOf("v" to null)))
-        assertEquals("-1-2", render("{% decrement v %}{% decrement v %}", mapOf("v" to false)))
-    }
-
-    @Test
-    fun `integer environment seeds are used as the starting value`() {
-        assertEquals("56", render("{% increment v %}{% increment v %}", mapOf("v" to 5)))
-        assertEquals("54", render("{% decrement v %}{% decrement v %}", mapOf("v" to 6)))
-    }
-
-    @Test
-    fun `decimal environment seeds preserve precision`() {
-        assertEquals(
-            "2.53.5",
-            render("{% increment v %}{% increment v %}", mapOf("v" to BigDecimal("2.5"))),
-        )
-        assertEquals(
-            "1.50.5",
-            render("{% decrement v %}{% decrement v %}", mapOf("v" to BigDecimal("2.5"))),
-        )
-    }
-
-    @Test
-    fun `big integer environment seeds keep arbitrary precision`() {
-        val seed = BigInteger("999999999999999999999999999999")
-        assertEquals(
-            "${seed}${seed + BigInteger.ONE}${seed + BigInteger.valueOf(2)}",
-            render(
-                "{% increment v %}{% increment v %}{{ v }}",
-                mapOf("v" to seed),
-            ),
-        )
-    }
-
-    @Test
-    fun `string environment seeds are rejected as render errors`() {
-        assertRenderError("{% increment v %}", mapOf("v" to "abc"), 1)
-        assertRenderError("{% decrement v %}", mapOf("v" to "5"), 1)
-    }
-
-    @Test
-    fun `boolean true environment seed is rejected as a render error`() {
-        assertRenderError("{% increment v %}", mapOf("v" to true), 1)
-        assertRenderError("{% decrement v %}", mapOf("v" to true), 1)
-    }
-
-    @Test
-    fun `drop environment seed is rejected as a render error`() {
-        val drop = object : LiquidDrop {}
-        assertRenderError("{% increment v %}", mapOf("v" to drop), 1)
-        assertRenderError("{% decrement v %}", mapOf("v" to drop), 1)
-    }
-
-    // ------------------------------------------------------------------------
-    // Host numeric output conventions
-    // ------------------------------------------------------------------------
-
-    @Test
-    fun `big decimal integral values are rendered with a trailing decimal point`() {
-        // Host BigDecimal policy differs from Ruby; integral decimals keep scale.
-        assertEquals(
-            "5.06.0",
-            render("{% increment v %}{% increment v %}", mapOf("v" to BigDecimal("5.0"))),
-        )
-        assertEquals(
-            "5.04.0",
-            render("{% decrement v %}{% decrement v %}", mapOf("v" to BigDecimal("6.0"))),
-        )
+    fun `environment values of any type do not seed the counter`() {
+        val values =
+            listOf(
+                5,
+                "abc",
+                true,
+                BigDecimal("2.5"),
+                null,
+                false,
+                Double.NaN,
+                BigInteger.TWO.pow(70),
+                object : LiquidDrop {},
+            )
+        for (value in values) {
+            assertEquals(
+                "000",
+                render("{% increment v %}{% decrement v %}{{ v }}", mapOf("v" to value)),
+                "seed: $value",
+            )
+        }
+        assertEquals("-1 -1", render("{%decrement port %} {{ port }}", mapOf("port" to 10)))
     }
 
     // ------------------------------------------------------------------------
@@ -211,7 +164,7 @@ class CounterTest {
     @Test
     fun `rendering does not modify the caller environment map`() {
         val env = mutableMapOf<String, Any?>("x" to 10)
-        assertEquals("101010", render("{% increment x %}{% decrement x %}{% increment x %}", env))
+        assertEquals("000", render("{% increment x %}{% decrement x %}{% increment x %}", env))
         assertEquals(mapOf<String, Any?>("x" to 10), env)
     }
 
@@ -318,7 +271,7 @@ class CounterTest {
         val template = LiquidTemplate.compile("{% increment x %}{% increment x %}")
         assertEquals("01", template.render())
         assertEquals("01", template.render())
-        assertEquals("23", template.render(mapOf("x" to 2)))
+        assertEquals("01", template.render(mapOf("x" to 2)))
     }
 
     @Test
@@ -340,26 +293,6 @@ class CounterTest {
         for (name in listOf("x", "_value", "value2", "Value", "value-name", "value?", "value-")) {
             assertEquals("01", render("{% increment $name %}{{ $name }}"), "name: $name")
             assertEquals("-1-1", render("{% decrement $name %}{{ $name }}"), "name: $name")
-        }
-    }
-
-    @Test
-    fun `machine integer seeds cross both long boundaries without overflow`() {
-        assertEquals(
-            "9223372036854775807|9223372036854775808",
-            render("{% increment x %}|{{ x }}", mapOf("x" to Long.MAX_VALUE)),
-        )
-        assertEquals(
-            "-9223372036854775809|-9223372036854775809",
-            render("{% decrement x %}|{{ x }}", mapOf("x" to Long.MIN_VALUE)),
-        )
-    }
-
-    @Test
-    fun `nonfinite counter seeds are rejected on the tag line`() {
-        for (seed in listOf(Double.NaN, Double.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)) {
-            assertRenderError("first\n{% increment x %}", mapOf("x" to seed), 2)
-            assertRenderError("first\n{% decrement x %}", mapOf("x" to seed), 2)
         }
     }
 }

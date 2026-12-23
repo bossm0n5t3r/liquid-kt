@@ -193,13 +193,13 @@ class ForOptionsTest {
     @Test
     fun `parentloop chains through nested loops`() {
         assertEquals(
-            "1.1,1.2 2.1,2.2 3.1,3.2",
+            "1.1,1.2|2.1,2.2|3.1,3.2",
             render(
                 "{% for i in (1..3) %}{% for j in (1..2) %}" +
                     "{{ forloop.parentloop.index }}.{{ forloop.index }}" +
                     "{% if forloop.last == false %},{% endif %}" +
                     "{% endfor %}" +
-                    "{% if forloop.last == false %} {% endif %}" +
+                    "{% if forloop.last == false %}|{% endif %}" +
                     "{% endfor %}"
             ),
         )

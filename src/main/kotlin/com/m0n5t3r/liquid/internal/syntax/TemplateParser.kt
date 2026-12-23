@@ -1,14 +1,21 @@
 package com.m0n5t3r.liquid.internal.syntax
 
 import com.m0n5t3r.liquid.LiquidParseException
+import com.m0n5t3r.liquid.internal.runtime.RUBY_ASCII_WHITESPACE
 
+// Liquid::Assign::Syntax: `(VariableSignature+)\s*=\s*(.*)`, matched anywhere in the markup.
+private val ASSIGN_SYNTAX =
+    Regex("""((?:\(?[\w\-.\[\]]\)?)+)\s*=\s*(.*)""", RegexOption.DOT_MATCHES_ALL)
 private val IF_BRANCH_TERMINATORS = setOf("else", "elsif", "endif")
 private val IF_END_TERMINATORS = setOf("endif")
 private val UNLESS_BRANCH_TERMINATORS = setOf("else", "elsif", "endunless")
 private val UNLESS_END_TERMINATORS = setOf("endunless")
 private val FOR_BRANCH_TERMINATORS = setOf("else", "endfor")
 private val FOR_END_TERMINATORS = setOf("endfor")
+private val IFCHANGED_END_TERMINATORS = setOf("endifchanged")
 private val CAPTURE_END_TERMINATORS = setOf("endcapture")
+private val TABLEROW_END_TERMINATORS = setOf("endtablerow")
+private val TABLEROW_ATTRIBUTES = setOf("cols", "limit", "offset", "range")
 private val CASE_BRANCH_TERMINATORS = setOf("when", "else", "endcase")
 
 internal fun parseTemplate(segments: List<Segment>): RootNode {
@@ -16,7 +23,13 @@ internal fun parseTemplate(segments: List<Segment>): RootNode {
     return parser.parse()
 }
 
-private class TemplateParser(private val segments: List<Segment>) {
+// Liquid::InlineComment rejects a line that starts with anything but `#`.
+private val INLINE_COMMENT_INVALID = Regex("\\n[$RUBY_ASCII_WHITESPACE]*[^#$RUBY_ASCII_WHITESPACE]")
+
+private class TemplateParser(
+    private val segments: List<Segment>,
+    private val inLiquidTag: Boolean = false,
+) {
     private var position = 0
 
     fun parse(): RootNode {
@@ -36,12 +49,21 @@ private class TemplateParser(private val segments: List<Segment>) {
         while (position < segments.size) {
             when (val segment = segments[position]) {
                 is TextSegment -> {
-                    children.add(TextNode(segment.text))
+                    children.add(TextNode(segment.text, segment.verbatim))
                     position++
                 }
                 is OutputSegment -> {
-                    children.add(
-                        OutputNode(parseExpression(segment.expression, segment.line), segment.line)
+                    children.add(parseOutput(segment.expression, segment.line))
+                    position++
+                }
+                is SilentSegment -> {
+                    children.add(SilentNode)
+                    position++
+                }
+                // Each liquid tag is parsed on its own, so its blocks cannot span its end.
+                is LiquidTagSegment -> {
+                    children.addAll(
+                        TemplateParser(segment.segments, inLiquidTag = true).parse().children
                     )
                     position++
                 }
@@ -50,15 +72,31 @@ private class TemplateParser(private val segments: List<Segment>) {
                         return children
                     }
                     when (segment.name) {
-                        "if" -> children.add(parseIf())
-                        "unless" -> children.add(parseIf("endunless", negateFirst = true))
+                        "if" -> children.add(stripBlankIf(parseIf()))
+                        "unless" ->
+                            children.add(stripBlankIf(parseIf("endunless", negateFirst = true)))
                         "for" -> children.add(parseFor())
+                        "tablerow" -> children.add(parseTableRow())
                         "assign" -> children.add(parseAssign())
                         "capture" -> children.add(parseCapture())
                         "case" -> children.add(parseCase())
                         "cycle" -> children.add(parseCycle())
+                        "ifchanged" -> children.add(parseIfChanged())
+                        "include",
+                        "render" -> children.add(parsePartial())
                         "increment",
                         "decrement" -> children.add(parseCounter())
+                        // `{% echo x %}` is the tag form of `{{ x }}`.
+                        "echo" -> {
+                            val markup = segment.markup
+                            children.add(parseOutput(markup, segment.line))
+                            position++
+                        }
+                        "#" -> {
+                            checkInlineComment(segment)
+                            children.add(SilentNode)
+                            position++
+                        }
                         "break",
                         "continue" -> {
                             children.add(
@@ -67,16 +105,41 @@ private class TemplateParser(private val segments: List<Segment>) {
                             )
                             position++
                         }
-                        else ->
-                            throw LiquidParseException(
-                                "Unknown tag '${segment.name}'",
-                                segment.line,
-                            )
+                        else -> throw unknownTag(segment, topLevel = terminators.isEmpty())
                     }
                 }
             }
         }
         return children
+    }
+
+    // Liquid explains a stray `else` or end tag at the top of a liquid tag.
+    private fun unknownTag(tag: TagSegment, topLevel: Boolean): LiquidParseException {
+        val message =
+            when {
+                !inLiquidTag || !topLevel -> "Unknown tag '${tag.name}'"
+                tag.name == "else" -> "liquid tag does not expect 'else' tag"
+                tag.name.startsWith("end") ->
+                    "'${tag.name}' is not a valid delimiter for liquid tags. use %}"
+                else -> "Unknown tag '${tag.name}'"
+            }
+        return LiquidParseException(message, tag.line)
+    }
+
+    // Like Liquid, an output with no markup (`{{}}`, `{{ }}`, `{% echo %}`) renders nothing, but
+    // it is still output, so it stays as an empty verbatim text that keeps its block non-blank.
+    private fun parseOutput(markup: String, line: Int): Node =
+        if (markup.all { it in RUBY_ASCII_WHITESPACE }) TextNode("", verbatim = true)
+        else OutputNode(parseExpression(markup, line), line)
+
+    private fun checkInlineComment(tag: TagSegment) {
+        val markup = tag.content.substring(1).trimStart { it in RUBY_ASCII_WHITESPACE }
+        if (INLINE_COMMENT_INVALID.containsMatchIn(markup)) {
+            throw LiquidParseException(
+                "Syntax error in tag '#' - Each line of comments must be prefixed by the '#' character",
+                tag.line,
+            )
+        }
     }
 
     private fun parseIf(endName: String = "endif", negateFirst: Boolean = false): IfNode {
@@ -87,18 +150,18 @@ private class TemplateParser(private val segments: List<Segment>) {
         val thenChildren =
             parseBlock(if (unless) UNLESS_BRANCH_TERMINATORS else IF_BRANCH_TERMINATORS)
         if (position >= segments.size) {
-            throw LiquidParseException("Unclosed '${ifTag.name}'", ifTag.line)
+            throw neverClosed(ifTag)
         }
         val endTag = segments[position] as TagSegment
         val elseChildren =
             when (endTag.name) {
-                "elsif" -> listOf(parseIf(endName))
+                "elsif" -> listOf(parseIf(endName).copy(elsif = true))
                 "else" -> {
                     position++
                     val block =
                         parseBlock(if (unless) UNLESS_END_TERMINATORS else IF_END_TERMINATORS)
                     if (position >= segments.size) {
-                        throw LiquidParseException("Unclosed '${ifTag.name}'", ifTag.line)
+                        throw neverClosed(ifTag)
                     }
                     expectTerminator(endName)
                     block
@@ -118,40 +181,110 @@ private class TemplateParser(private val segments: List<Segment>) {
         )
     }
 
+    // Mirrors Liquid::TableRow#strict2_parse: `item in collection` and `name: value` attributes.
+    private fun parseTableRow(): TableRowNode {
+        val tag = segments[position] as TagSegment
+        val rest = tag.markup
+        val parser = ExpressionParser(tokenizeExpression(rest, tag.line))
+        val variable = parser.consumeIdentifier()
+        if (!parser.matchIdentifier("in")) {
+            throw LiquidParseException("For loops require an 'in' clause", tag.line)
+        }
+        val collection = parser.parseOperand()
+        parser.match(TComma::class)
+        val attributes = mutableMapOf<String, ExpressionNode>()
+        while (parser.atIdentifier()) {
+            val attribute = parser.consumeIdentifier()
+            if (attribute !in TABLEROW_ATTRIBUTES) {
+                throw LiquidParseException(
+                    "Invalid attribute '$attribute' in tablerow loop. " +
+                        "Valid attributes are cols, limit, offset, and range",
+                    tag.line,
+                )
+            }
+            parser.expect(TColon(0))
+            attributes[attribute] = parser.parseOperand()
+            parser.match(TComma::class)
+        }
+        parser.expect(TEof(0))
+        position++
+        val children = parseBlock(TABLEROW_END_TERMINATORS)
+        if (position >= segments.size) {
+            throw neverClosed(tag)
+        }
+        expectTerminator("endtablerow")
+        // Liquid accepts `range` but does not use it when rendering.
+        return TableRowNode(
+            variable,
+            collection,
+            attributes["cols"],
+            attributes["limit"],
+            attributes["offset"],
+            children,
+            tag.line,
+        )
+    }
+
+    // Mirrors Liquid::Include#strict2_parse and Liquid::Render#strict2_parse.
+    private fun parsePartial(): Node {
+        val tag = segments[position] as TagSegment
+        val parser = ExpressionParser(tokenizeExpression(tag.markup, tag.line))
+        val isRender = tag.name == "render"
+        val name = if (isRender) (parser.expect(TString("", 0)) as TString).value else null
+        val nameExpression =
+            if (name == null) parser.parseValueExpression() else StringLiteral(name)
+        val isFor = parser.matchIdentifier("for")
+        val variable =
+            if (isFor || parser.matchIdentifier("with")) parser.parseValueExpression() else null
+        val alias = if (parser.matchIdentifier("as")) parser.consumeIdentifier() else null
+        parser.match(TComma::class)
+        val attributes = mutableListOf<Pair<String, ExpressionNode>>()
+        while (parser.atIdentifier()) {
+            val key = parser.consumeIdentifier()
+            parser.expect(TColon(0))
+            attributes.add(key to parser.parseValueExpression())
+            parser.match(TComma::class)
+        }
+        parser.expect(TEof(0))
+        position++
+        return if (name != null) RenderNode(name, variable, isFor, alias, attributes, tag.line)
+        else IncludeNode(nameExpression, variable, alias, attributes, tag.line)
+    }
+
     private fun parseFor(): ForNode {
         val forTag = segments[position] as TagSegment
-        val content = forTag.content
-        val nameEnd = content.indexOfFirst { it.isWhitespace() }
-        if (nameEnd < 0) {
-            throw LiquidParseException("Expected variable in 'for' tag", forTag.line)
-        }
-        val rest = content.substring(nameEnd + 1).trimStart()
+        val rest = forTag.markup.trimStart { it in RUBY_ASCII_WHITESPACE }
         if (rest.isEmpty()) {
-            throw LiquidParseException("Expected variable in 'for' tag", forTag.line)
+            throw LiquidParseException("Expected id but found end_of_string", forTag.line)
         }
         val lexemes = mutableListOf<String>()
         val tokens = tokenizeExpression(rest, forTag.line, lexemes)
         val parser = ExpressionParser(tokens)
         val variable = parser.consumeIdentifier()
         if (!parser.matchIdentifier("in")) {
-            throw LiquidParseException("Expected 'in' in 'for' tag", forTag.line)
+            throw LiquidParseException("For loops require an 'in' clause", forTag.line)
         }
         val collectionStart = parser.position
-        val collection = parser.parseExpression()
+        val collection = parser.parseOperand()
         val continuationKey =
             variable + "-" + lexemes.subList(collectionStart, parser.position).joinToString("")
         val reversed = parser.matchIdentifier("reversed")
         var limit: ExpressionNode? = null
         var offset: ExpressionNode? = null
         var offsetContinue = false
-        while (!parser.match(TEof::class)) {
+        // Mirrors Liquid::For#strict_parse: attributes follow while a comma or an id does.
+        while (parser.atComma() || parser.atIdentifier()) {
             parser.match(TComma::class)
-            val attribute = parser.consumeIdentifier()
-            if (attribute != "limit" && attribute != "offset") {
-                throw LiquidParseException("Invalid 'for' attribute '$attribute'", forTag.line)
-            }
+            val attribute =
+                if (parser.matchIdentifier("limit")) "limit"
+                else if (parser.matchIdentifier("offset")) "offset"
+                else
+                    throw LiquidParseException(
+                        "Invalid attribute in for loop. Valid attributes are limit and offset",
+                        forTag.line,
+                    )
             parser.expect(TColon(0))
-            val expression = parser.parseExpression()
+            val expression = parser.parseOperand()
             if (attribute == "limit") limit = expression
             else {
                 offsetContinue =
@@ -161,10 +294,11 @@ private class TemplateParser(private val segments: List<Segment>) {
                 offset = if (offsetContinue) null else expression
             }
         }
+        parser.expect(TEof(0))
         position++
         val children = parseBlock(FOR_BRANCH_TERMINATORS)
         if (position >= segments.size) {
-            throw LiquidParseException("Unclosed 'for'", forTag.line)
+            throw neverClosed(forTag)
         }
         val elseChildren =
             when ((segments[position] as TagSegment).name) {
@@ -172,7 +306,7 @@ private class TemplateParser(private val segments: List<Segment>) {
                     position++
                     val block = parseBlock(FOR_END_TERMINATORS)
                     if (position >= segments.size) {
-                        throw LiquidParseException("Unclosed 'for'", forTag.line)
+                        throw neverClosed(forTag)
                     }
                     expectTerminator("endfor")
                     block
@@ -183,6 +317,8 @@ private class TemplateParser(private val segments: List<Segment>) {
                 }
                 else -> throw LiquidParseException("Expected 'endfor'", forTag.line)
             }
+        // Liquid::For drops the whitespace-only text of both bodies when they are blank.
+        val blank = isBlank(children) && isBlank(elseChildren)
         return ForNode(
             variable,
             collection,
@@ -191,44 +327,49 @@ private class TemplateParser(private val segments: List<Segment>) {
             offset,
             offsetContinue,
             reversed,
-            children,
-            elseChildren,
+            if (blank) stripBlank(children) else children,
+            if (blank) stripBlank(elseChildren) else elseChildren,
             forTag.line,
         )
     }
 
+    // Mirrors Liquid::Assign#strict2_parse: an unanchored regex splits the markup at `=`, then the
+    // left side must be one id and the right side is an output expression.
     private fun parseAssign(): AssignNode {
         val assignTag = segments[position++] as TagSegment
-        val content = assignTag.content
-        val nameEnd = content.indexOfFirst { it.isWhitespace() }
-        if (nameEnd < 0) {
-            throw LiquidParseException("Expected variable in 'assign' tag", assignTag.line)
-        }
-        val rest = content.substring(nameEnd)
-        if (rest.isBlank()) {
-            throw LiquidParseException("Expected variable in 'assign' tag", assignTag.line)
-        }
-        val tokens = tokenizeExpression(rest, assignTag.line)
-        val parser = ExpressionParser(tokens)
-
-        val name = parser.consumeIdentifier()
-        parser.expect(TAssign(0))
+        val markup = assignTag.markup
+        val match =
+            ASSIGN_SYNTAX.find(markup)
+                ?: throw LiquidParseException(
+                    "Syntax Error in 'assign' - Valid syntax: assign [var] = [source]",
+                    assignTag.line,
+                )
+        // Each side keeps the physical line it starts on.
+        fun lineAt(index: Int) = assignTag.line + markup.substring(0, index).count { it == '\n' }
+        val targetGroup = checkNotNull(match.groups[1])
+        val sourceGroup = checkNotNull(match.groups[2])
+        val target =
+            ExpressionParser(
+                tokenizeExpression(
+                    targetGroup.value,
+                    lineAt(targetGroup.range.first),
+                    keywordsAsIdentifiers = true,
+                )
+            )
+        val name = target.consumeIdentifier()
+        target.expect(TEof(0))
+        val parser =
+            ExpressionParser(tokenizeExpression(sourceGroup.value, lineAt(sourceGroup.range.first)))
         val expression = parser.parseAssignExpression()
         parser.expect(TEof(0))
-
         return AssignNode(name, expression, assignTag.line)
     }
 
     private fun parseCapture(): CaptureNode {
         val captureTag = segments[position++] as TagSegment
-        val content = captureTag.content
-        val nameEnd = content.indexOfFirst { it.isWhitespace() }
-        if (nameEnd < 0) {
-            throw LiquidParseException("Expected variable in 'capture' tag", captureTag.line)
-        }
         val tokens =
             tokenizeExpression(
-                content.substring(nameEnd),
+                captureTag.markup,
                 captureTag.line,
                 keywordsAsIdentifiers = true,
             )
@@ -237,16 +378,24 @@ private class TemplateParser(private val segments: List<Segment>) {
         parser.expect(TEof(0))
         val children = parseBlock(CAPTURE_END_TERMINATORS)
         if (position >= segments.size) {
-            throw LiquidParseException("Unclosed 'capture'", captureTag.line)
+            throw neverClosed(captureTag)
         }
         expectTerminator("endcapture")
         return CaptureNode(name, children, captureTag.line)
     }
 
+    // Liquid::Ifchanged is a plain block: its markup is ignored.
+    private fun parseIfChanged(): IfChangedNode {
+        val tag = segments[position++] as TagSegment
+        val children = parseBlock(IFCHANGED_END_TERMINATORS)
+        if (position >= segments.size) throw neverClosed(tag)
+        expectTerminator("endifchanged")
+        return IfChangedNode(children, tag.line)
+    }
+
     private fun parseCounter(): CounterNode {
         val tag = segments[position++] as TagSegment
-        val nameEnd = tag.content.indexOfFirst { it.isWhitespace() }
-        val rest = if (nameEnd < 0) "" else tag.content.substring(nameEnd)
+        val rest = tag.markup
         val parser =
             ExpressionParser(tokenizeExpression(rest, tag.line, keywordsAsIdentifiers = true))
         val name = parser.consumeIdentifier()
@@ -256,10 +405,15 @@ private class TemplateParser(private val segments: List<Segment>) {
 
     private fun parseCycle(): CycleNode {
         val tag = segments[position++] as TagSegment
-        val nameEnd = tag.content.indexOfFirst { it.isWhitespace() }
-        val rest = if (nameEnd < 0) "" else tag.content.substring(nameEnd)
+        val rest = tag.markup
         val lexemes = mutableListOf<String>()
         val parser = ExpressionParser(tokenizeExpression(rest, tag.line, lexemes))
+        if (rest.isBlank()) {
+            throw LiquidParseException(
+                "Syntax Error in 'cycle' - Valid syntax: cycle [name :] var [, var2, var3 ...]",
+                tag.line,
+            )
+        }
         val first = parser.parseValueExpression()
         val firstEnd = parser.position
         val group = if (parser.match(TColon::class)) first else null
@@ -291,12 +445,17 @@ private class TemplateParser(private val segments: List<Segment>) {
         val expression = subjectParser.parseValueExpression()
         subjectParser.expect(TEof(0))
         // Liquid parses the prelude but never renders it.
-        parseBlock(CASE_BRANCH_TERMINATORS)
+        val blankPrelude = isBlank(parseBlock(CASE_BRANCH_TERMINATORS))
         val branches = mutableListOf<CaseBranch>()
         while (position < segments.size) {
             val tag = segments[position++] as TagSegment
             if (tag.name == "endcase") {
-                return CaseNode(expression, branches, caseTag.line)
+                val node = CaseNode(expression, branches, caseTag.line, blankPrelude)
+                return if (!isBlank(node)) node
+                else
+                    node.copy(
+                        branches = branches.map { it.copy(children = stripBlank(it.children)) }
+                    )
             }
             val parser = caseExpressionParser(tag)
             val candidates = mutableListOf<ExpressionNode>()
@@ -308,27 +467,34 @@ private class TemplateParser(private val segments: List<Segment>) {
             parser.expect(TEof(0))
             branches.add(CaseBranch(candidates, parseBlock(CASE_BRANCH_TERMINATORS), tag.line))
         }
-        throw LiquidParseException("Unclosed 'case'", caseTag.line)
+        throw neverClosed(caseTag)
     }
 
     private fun caseExpressionParser(tag: TagSegment): ExpressionParser {
-        val nameEnd = tag.content.indexOfFirst { it.isWhitespace() }
-        val rest = if (nameEnd < 0) "" else tag.content.substring(nameEnd)
+        val rest = tag.markup
         return ExpressionParser(tokenizeExpression(rest, tag.line))
     }
 
     private fun parseTagExpression(tag: TagSegment): ExpressionNode {
-        val content = tag.content
-        val nameEnd = content.indexOfFirst { it.isWhitespace() }
-        if (nameEnd < 0) {
-            throw LiquidParseException("Expected expression in '${tag.name}' tag", tag.line)
+        val rest = tag.markup
+        if (rest.isBlank()) {
+            throw LiquidParseException("[:end_of_string] is not a valid expression", tag.line)
         }
-        val rest = content.substring(nameEnd)
-        if (rest.isEmpty()) {
-            throw LiquidParseException("Expected expression in '${tag.name}' tag", tag.line)
-        }
-        return parseExpression(rest, tag.line)
+        return parseCondition(rest, tag.line)
     }
+
+    // Liquid::If drops the whitespace-only text of every branch when all of them are blank.
+    private fun stripBlankIf(node: IfNode): IfNode = if (isBlank(node)) stripIf(node) else node
+
+    private fun stripIf(node: IfNode): IfNode =
+        node.copy(
+            children = stripBlank(node.children).map { if (it is IfNode) stripIf(it) else it },
+            elseChildren =
+                stripBlank(node.elseChildren).map { if (it is IfNode) stripIf(it) else it },
+        )
+
+    private fun neverClosed(tag: TagSegment): LiquidParseException =
+        LiquidParseException("'${tag.name}' tag was never closed", tag.line)
 
     private fun expectTerminator(name: String) {
         if (position >= segments.size) {
