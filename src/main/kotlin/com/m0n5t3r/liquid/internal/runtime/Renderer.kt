@@ -158,20 +158,19 @@ private fun StringBuilder.appendInlineError(
     if (markup != null) append(" in \"").append(markup.markup).append('"')
 }
 
-// Liquid's If renders one branch's block; an elsif is a branch of the same tag, not a block.
 private fun StringBuilder.renderIf(node: IfNode, context: RenderContext) {
-    var current = node
-    while (true) {
-        val value =
-            atLine(current.line) { liquidValue(evaluate(current.condition, context), current.line) }
-        val branch = if (isTruthy(value)) current.children else current.elseChildren
-        val elsif = branch.singleOrNull()
-        if (elsif is IfNode && elsif.elsif) {
-            current = elsif
-            continue
+    for ((index, branch) in node.branches.withIndex()) {
+        val condition = branch.condition
+        val matches =
+            if (condition == null) true
+            else
+                atLine(branch.line) {
+                    isTruthy(liquidValue(evaluate(condition, context), branch.line))
+                }
+        if (matches != (node.negateFirst && index == 0)) {
+            renderNodes(branch.children, context, branch.line)
+            return
         }
-        renderNodes(branch, context, current.line)
-        return
     }
 }
 

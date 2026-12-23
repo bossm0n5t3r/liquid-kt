@@ -95,8 +95,7 @@ internal object BuiltinFilters {
             "plus" to filter(1) { NumericFilters.plus(it.inputNumber(), it.number(0)) },
             "minus" to filter(1) { NumericFilters.minus(it.inputNumber(), it.number(0)) },
             "times" to filter(1) { NumericFilters.times(it.inputNumber(), it.number(0)) },
-            "divided_by" to
-                filter(1) { NumericFilters.dividedBy(it.inputNumber(), it.number(0), it.line) },
+            "divided_by" to filter(1) { NumericFilters.dividedBy(it.input, it[0], it.line) },
             "modulo" to
                 filter(1) { NumericFilters.modulo(it.inputNumber(), it.number(0), it.line) },
             "abs" to filter { NumericFilters.abs(it.inputNumber()) },

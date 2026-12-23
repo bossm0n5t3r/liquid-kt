@@ -15,7 +15,7 @@ internal fun isBlank(node: Node): Boolean =
         is AssignNode,
         is CaptureNode,
         is SilentNode -> true
-        is IfNode -> isBlank(node.children) && isBlank(node.elseChildren)
+        is IfNode -> node.branches.all { isBlank(it.children) }
         is ForNode -> isBlank(node.children) && isBlank(node.elseChildren)
         is CaseNode -> node.blankPrelude && node.branches.all { isBlank(it.children) }
         is TableRowNode -> isBlank(node.children)

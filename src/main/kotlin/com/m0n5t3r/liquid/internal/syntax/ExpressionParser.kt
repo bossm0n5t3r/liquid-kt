@@ -155,7 +155,7 @@ internal class ExpressionParser(private val tokens: List<Token>) {
             }
             is TDecimal -> {
                 advance()
-                DecimalLiteral(token.value)
+                DecimalLiteral(token.value, token.negativeZero)
             }
             is TBoolean -> {
                 advance()

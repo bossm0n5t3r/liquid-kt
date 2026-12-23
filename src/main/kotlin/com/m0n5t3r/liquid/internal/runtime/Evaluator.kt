@@ -25,7 +25,7 @@ internal fun evaluate(expression: ExpressionNode, context: RenderContext): Any? 
         is StringLiteral -> expression.value
         is PropertyName -> expression.name
         is IntegerLiteral -> expression.value
-        is DecimalLiteral -> DecimalLiteralValue(expression.value)
+        is DecimalLiteral -> DecimalLiteralValue(expression.value, expression.negativeZero)
         is BooleanLiteral -> expression.value
         is NilLiteral -> null
         is EmptyLiteral -> EmptyValue

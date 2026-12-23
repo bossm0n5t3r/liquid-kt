@@ -3,12 +3,12 @@ package com.m0n5t3r.liquid.internal.runtime.filter
 import com.m0n5t3r.liquid.LiquidDrop
 import com.m0n5t3r.liquid.LiquidRenderException
 import com.m0n5t3r.liquid.internal.runtime.LiquidRange
-import com.m0n5t3r.liquid.internal.runtime.RUBY_ASCII_WHITESPACE
 import com.m0n5t3r.liquid.internal.runtime.appendValue
 import com.m0n5t3r.liquid.internal.runtime.atLine
 import com.m0n5t3r.liquid.internal.runtime.drop.convertDrop
 import com.m0n5t3r.liquid.internal.runtime.drop.liquidValue
 import com.m0n5t3r.liquid.internal.runtime.inspectList
+import com.m0n5t3r.liquid.internal.runtime.strictRubyInteger
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.util.IdentityHashMap
@@ -32,34 +32,8 @@ internal fun liquidInteger(value: Any?, line: Int): BigInteger =
         is Short,
         is Int,
         is Long -> BigInteger.valueOf((value as Number).toLong())
-        else ->
-            parseRubyInteger(liquidString(value, line))
-                ?: throw LiquidRenderException("invalid integer", line)
+        else -> strictRubyInteger(liquidString(value, line), line)
     }
-
-// Accepts a sign, radix prefixes (0x, 0b, 0o, 0d, leading 0 for octal) and single underscores.
-private fun parseRubyInteger(text: String): BigInteger? {
-    var body = text.trim { it in RUBY_ASCII_WHITESPACE }
-    val negative = body.startsWith('-')
-    if (negative || body.startsWith('+')) body = body.substring(1)
-    val (radix, digits) =
-        when {
-            body.length > 1 && body[0] == '0' && body[1] in "xX" -> 16 to body.substring(2)
-            body.length > 1 && body[0] == '0' && body[1] in "bB" -> 2 to body.substring(2)
-            body.length > 1 && body[0] == '0' && body[1] in "oO" -> 8 to body.substring(2)
-            body.length > 1 && body[0] == '0' && body[1] in "dD" -> 10 to body.substring(2)
-            body.length > 1 && body[0] == '0' -> 8 to body.substring(1)
-            else -> 10 to body
-        }
-    if (digits.isEmpty() || digits.first() == '_' || digits.last() == '_' || "__" in digits) {
-        return null
-    }
-    if (!digits.all { it == '_' || (it.code < 0x80 && Character.digit(it, radix) >= 0) }) {
-        return null
-    }
-    val value = BigInteger(digits.replace("_", ""), radix)
-    return if (negative) value.negate() else value
-}
 
 /**
  * Liquid's `InputIterator`: arrays are flattened, a hash is a single element, other enumerables are

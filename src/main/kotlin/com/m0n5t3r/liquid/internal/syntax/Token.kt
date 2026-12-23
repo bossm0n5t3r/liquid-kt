@@ -9,7 +9,8 @@ internal data class TString(val value: String, val line: Int, val quote: Char = 
 
 internal data class TInteger(val value: BigInteger, val line: Int) : Token
 
-internal data class TDecimal(val value: BigDecimal, val line: Int) : Token
+internal data class TDecimal(val value: BigDecimal, val line: Int, val negativeZero: Boolean) :
+    Token
 
 internal data class TBoolean(val value: Boolean, val line: Int) : Token
 

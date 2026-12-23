@@ -253,9 +253,10 @@ class ArithmeticFilterTest {
     }
 
     @Test
-    fun `division and modulo reject zero after operand conversion`() {
+    fun `integer division and modulo reject zero after operand conversion`() {
         for (filter in listOf("divided_by", "modulo")) {
-            for (zero in listOf("0", "0.0", "nil", "'0'", "'invalid'")) {
+            val zeros = listOf("0", "nil", "'0'", "'invalid'")
+            for (zero in if (filter == "modulo") zeros + "0.0" else zeros) {
                 val error =
                     assertFailsWith<LiquidRenderException> {
                         LiquidTemplate.compile("first\n{{ 10 | $filter: $zero }}").render()
@@ -263,6 +264,19 @@ class ArithmeticFilterTest {
                 assertEquals(2, error.line)
             }
         }
+    }
+
+    @Test
+    fun `decimal division by zero produces signed infinity or unordered NaN`() {
+        val template =
+            LiquidTemplate.compile(
+                "{{ 10 | divided_by: 0.0 }}|{{ 10 | divided_by: -0.0 }}|" +
+                    "{% assign nan = 0.0 | divided_by: 0 %}{{ nan }}|" +
+                    "{% if nan < 100 or nan == nan %}ordered{% else %}unordered{% endif %}|" +
+                    "{% assign infinity = 1.0 | divided_by: 0 %}" +
+                    "{% if infinity > 100 and infinity == infinity %}greater{% endif %}"
+            )
+        assertEquals("Infinity|-Infinity|NaN|unordered|greater", template.render())
     }
 
     @Test

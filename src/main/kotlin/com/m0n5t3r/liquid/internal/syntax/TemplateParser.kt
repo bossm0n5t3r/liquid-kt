@@ -8,9 +8,7 @@ import com.m0n5t3r.liquid.internal.runtime.RUBY_STRIP_WHITESPACE
 private val ASSIGN_SYNTAX =
     Regex("""((?:\(?[\w\-.\[\]]\)?)+)\s*=\s*(.*)""", RegexOption.DOT_MATCHES_ALL)
 private val IF_BRANCH_TERMINATORS = setOf("else", "elsif", "endif")
-private val IF_END_TERMINATORS = setOf("endif")
 private val UNLESS_BRANCH_TERMINATORS = setOf("else", "elsif", "endunless")
-private val UNLESS_END_TERMINATORS = setOf("endunless")
 private val FOR_BRANCH_TERMINATORS = setOf("else", "endfor")
 private val FOR_END_TERMINATORS = setOf("endfor")
 private val IFCHANGED_END_TERMINATORS = setOf("endifchanged")
@@ -154,57 +152,34 @@ private class TemplateParser(
         }
     }
 
-    private fun parseIf(
-        endName: String = "endif",
-        negateFirst: Boolean = false,
-        ifLine: Int? = null,
-    ): IfNode {
+    private fun parseIf(endName: String = "endif", negateFirst: Boolean = false): IfNode {
         val ifTag = segments[position] as TagSegment
-        val markupLine = ifLine ?: ifTag.line
-        val condition =
-            parseTagHeader(ifTag, markupLine) {
-                if (ifTag.markup.isBlank()) {
-                    throw LiquidParseException(
-                        "[:end_of_string] is not a valid expression",
-                        ifTag.line,
-                    )
-                }
-                parseCondition(ifTag.markup, ifTag.line)
+        val terminators = if (negateFirst) UNLESS_BRANCH_TERMINATORS else IF_BRANCH_TERMINATORS
+        val branches = mutableListOf<IfBranch>()
+        while (position < segments.size) {
+            val tag = segments[position] as TagSegment
+            if (tag.name == endName) {
+                position++
+                return IfNode(branches, ifTag.line, negateFirst)
             }
-        position++
-        val unless = endName == "endunless"
-        val thenChildren =
-            parseBlock(if (unless) UNLESS_BRANCH_TERMINATORS else IF_BRANCH_TERMINATORS)
-        if (position >= segments.size) {
-            throw neverClosed(ifTag)
-        }
-        val endTag = segments[position] as TagSegment
-        val elseChildren =
-            when (endTag.name) {
-                "elsif" -> listOf(parseIf(endName, ifLine = markupLine).copy(elsif = true))
-                "else" -> {
-                    position++
-                    val block =
-                        parseBlock(if (unless) UNLESS_END_TERMINATORS else IF_END_TERMINATORS)
-                    if (position >= segments.size) {
-                        throw neverClosed(ifTag)
+            val condition =
+                if (tag.name == "else") null
+                else
+                    parseTagHeader(tag, ifTag.line) {
+                        if (tag.markup.isBlank()) {
+                            throw LiquidParseException(
+                                "[:end_of_string] is not a valid expression",
+                                tag.line,
+                            )
+                        }
+                        parseCondition(tag.markup, tag.line)
                     }
-                    expectTerminator(endName)
-                    block
-                }
-                endName -> {
-                    position++
-                    emptyList()
-                }
-                else -> throw LiquidParseException("Unexpected '${endTag.name}'", endTag.line)
-            }
-        // Lower unless to the existing conditional AST; only its first condition is negated.
-        return IfNode(
-            condition,
-            if (negateFirst) elseChildren else thenChildren,
-            if (negateFirst) thenChildren else elseChildren,
-            ifTag.line,
-        )
+            position++
+            val children = parseBlock(terminators)
+            val line = if (condition == null) branches.last().line else tag.line
+            branches.add(IfBranch(condition, children, line))
+        }
+        throw neverClosed(ifTag)
     }
 
     // Mirrors Liquid::TableRow#strict2_parse: `item in collection` and `name: value` attributes.
@@ -536,9 +511,15 @@ private class TemplateParser(
 
     private fun stripIf(node: IfNode): IfNode =
         node.copy(
-            children = stripBlank(node.children).map { if (it is IfNode) stripIf(it) else it },
-            elseChildren =
-                stripBlank(node.elseChildren).map { if (it is IfNode) stripIf(it) else it },
+            branches =
+                node.branches.map { branch ->
+                    branch.copy(
+                        children =
+                            stripBlank(branch.children).map {
+                                if (it is IfNode) stripIf(it) else it
+                            }
+                    )
+                }
         )
 
     private fun neverClosed(tag: TagSegment): LiquidParseException =

@@ -1,6 +1,8 @@
 package com.m0n5t3r.liquid.internal.runtime.filter
 
 import com.m0n5t3r.liquid.LiquidRenderException
+import com.m0n5t3r.liquid.internal.runtime.DecimalLiteralValue
+import com.m0n5t3r.liquid.internal.runtime.RUBY_STRIP_WHITESPACE
 import com.m0n5t3r.liquid.internal.runtime.number
 import com.m0n5t3r.liquid.internal.runtime.toBigDecimal
 import java.math.BigDecimal
@@ -23,7 +25,9 @@ internal object NumericFilters {
         if (left is BigInteger && right is BigInteger) left.times(right)
         else left.toBigDecimal().times(right.toBigDecimal())
 
-    fun dividedBy(left: Number, right: Number, line: Int): Number {
+    fun dividedBy(input: Any?, operand: Any?, line: Int): Number {
+        val left = number(input, line)
+        val right = number(operand, line)
         if (left is BigInteger && right is BigInteger) {
             if (right.signum() == 0) {
                 throw LiquidRenderException(DIVISION_BY_ZERO, line)
@@ -39,7 +43,17 @@ internal object NumericFilters {
         val dividend = left.toBigDecimal()
         val divisor = right.toBigDecimal()
         if (divisor.signum() == 0) {
-            throw LiquidRenderException(DIVISION_BY_ZERO, line)
+            val negativeZero =
+                right is BigDecimal &&
+                    when (operand) {
+                        is DecimalLiteralValue -> operand.negativeZero
+                        is Double -> operand.toRawBits() == Long.MIN_VALUE
+                        is Float -> operand.toRawBits() == Int.MIN_VALUE
+                        is String ->
+                            operand.trimStart { it in RUBY_STRIP_WHITESPACE }.startsWith('-')
+                        else -> false
+                    }
+            return dividend.signum().toDouble() / if (negativeZero) -0.0 else 0.0
         }
         // Liquid exposes decimal division results as floating-point values.
         return dividend.divide(divisor, MathContext.DECIMAL128).toDouble()

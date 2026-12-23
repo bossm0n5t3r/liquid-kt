@@ -66,7 +66,8 @@ private fun String.coerceIntegerPrefix(): BigInteger {
 internal fun strictRubyInteger(text: String, line: Int): BigInteger {
     var start = 0
     while (start < text.length && text[start] in RANGE_WHITESPACE) start++
-    var end = text.length - 1
+    val nullIndex = text.indexOf('\u0000', start)
+    var end = if (nullIndex < 0) text.lastIndex else nullIndex - 1
     while (end >= start && text[end] in RANGE_WHITESPACE) end--
     if (start > end) throw LiquidRenderException("invalid integer", line)
 
@@ -109,6 +110,8 @@ internal fun strictRubyInteger(text: String, line: Int): BigInteger {
 
     var underscores = false
     var previousUnderscore = false
+    var significantDigitSeen = false
+    var underscoreAfterSignificantDigit = false
     for (index in digitStart..end) {
         val char = text[index]
         if (char == '_') {
@@ -116,6 +119,8 @@ internal fun strictRubyInteger(text: String, line: Int): BigInteger {
                 throw LiquidRenderException("invalid integer", line)
             underscores = true
             previousUnderscore = true
+            underscoreAfterSignificantDigit =
+                underscoreAfterSignificantDigit || significantDigitSeen
             continue
         }
         previousUnderscore = false
@@ -127,8 +132,16 @@ internal fun strictRubyInteger(text: String, line: Int): BigInteger {
                 else -> throw LiquidRenderException("invalid integer", line)
             }
         if (digitValue >= base) throw LiquidRenderException("invalid integer", line)
+        if (digitValue != 0) significantDigitSeen = true
     }
     val digits = text.substring(digitStart, end + 1)
     val result = (if (underscores) digits.replace("_", "") else digits).toBigInteger(base)
+    // Ruby's unsigned machine-word parser rejects an embedded NUL. Its fallback for
+    // overflow or an underscore in the significant digits reads a NUL-terminated string.
+    if (
+        nullIndex >= 0 && result.bitLength() <= ULong.SIZE_BITS && !underscoreAfterSignificantDigit
+    ) {
+        throw LiquidRenderException("invalid integer", line)
+    }
     return if (negative == true) result.negate() else result
 }

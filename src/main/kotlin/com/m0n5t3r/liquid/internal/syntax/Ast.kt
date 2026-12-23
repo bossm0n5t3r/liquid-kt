@@ -42,7 +42,8 @@ internal data class PropertyName(val name: String) : ExpressionNode
 
 internal data class IntegerLiteral(val value: BigInteger) : ExpressionNode
 
-internal data class DecimalLiteral(val value: BigDecimal) : ExpressionNode
+internal data class DecimalLiteral(val value: BigDecimal, val negativeZero: Boolean) :
+    ExpressionNode
 
 internal data class BooleanLiteral(val value: Boolean) : ExpressionNode
 
@@ -104,17 +105,17 @@ internal object EmptyLiteral : ExpressionNode
 
 internal object BlankLiteral : ExpressionNode
 
-/**
- * `if` and `unless`. An `elsif` is an [IfNode] marked [elsif] that is the whole else body of the
- * branch before it; Liquid renders it as a branch of the same tag, not as a block of its own.
- */
 internal data class IfNode(
-    val condition: ExpressionNode,
-    val children: List<Node>,
-    val elseChildren: List<Node>,
+    val branches: List<IfBranch>,
     override val line: Int,
-    val elsif: Boolean = false,
+    val negateFirst: Boolean,
 ) : LocatedNode
+
+internal data class IfBranch(
+    val condition: ExpressionNode?,
+    val children: List<Node>,
+    val line: Int,
+)
 
 internal data class CaseNode(
     val expression: ExpressionNode,

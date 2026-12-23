@@ -496,7 +496,9 @@ private fun parseNumber(
             i++
         }
         val value = expression.substring(start, i).toBigDecimal()
-        tokens.add(TDecimal(value, line))
+        tokens.add(
+            TDecimal(value, line, negativeZero = expression[start] == '-' && value.signum() == 0)
+        )
     } else {
         val value = expression.substring(start, i).toBigInteger()
         tokens.add(TInteger(value, line))

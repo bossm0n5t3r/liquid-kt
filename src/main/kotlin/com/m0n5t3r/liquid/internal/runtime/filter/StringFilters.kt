@@ -1,6 +1,7 @@
 package com.m0n5t3r.liquid.internal.runtime.filter
 
 import com.m0n5t3r.liquid.LiquidDrop
+import com.m0n5t3r.liquid.LiquidRenderException
 import com.m0n5t3r.liquid.internal.runtime.RUBY_ASCII_WHITESPACE
 import com.m0n5t3r.liquid.internal.runtime.RUBY_STRIP_WHITESPACE
 import java.math.BigInteger
@@ -50,12 +51,84 @@ internal object StringFilters {
         liquidString(value, line).replace(NEWLINE, "<br />\n")
 
     fun replace(value: Any?, search: Any?, replacement: Any?, line: Int): String =
-        liquidString(value, line)
-            .replace(liquidString(search, line), liquidString(replacement, line))
+        substitute(
+            liquidString(value, line),
+            liquidString(search, line),
+            liquidString(replacement, line),
+            line,
+            firstOnly = false,
+        )
 
     fun replaceFirst(value: Any?, search: Any?, replacement: Any?, line: Int): String =
-        liquidString(value, line)
-            .replaceFirst(liquidString(search, line), liquidString(replacement, line))
+        substitute(
+            liquidString(value, line),
+            liquidString(search, line),
+            liquidString(replacement, line),
+            line,
+            firstOnly = true,
+        )
+
+    private fun substitute(
+        text: String,
+        target: String,
+        replacement: String,
+        line: Int,
+        firstOnly: Boolean,
+    ): String {
+        if ('\\' !in replacement && (firstOnly || target.isNotEmpty())) {
+            return if (firstOnly) text.replaceFirst(target, replacement)
+            else text.replace(target, replacement)
+        }
+        return buildString {
+            var copiedUntil = 0
+            var searchFrom = 0
+            while (searchFrom <= text.length) {
+                val match = text.indexOf(target, searchFrom)
+                if (match < 0) break
+                append(text, copiedUntil, match)
+                copiedUntil = match + target.length
+                appendReplacement(text, match, copiedUntil, replacement, line)
+                if (firstOnly) break
+                searchFrom =
+                    if (target.isNotEmpty()) copiedUntil
+                    else if (match == text.length) break
+                    else match + Character.charCount(text.codePointAt(match))
+            }
+            append(text, copiedUntil, text.length)
+        }
+    }
+
+    private fun StringBuilder.appendReplacement(
+        text: String,
+        start: Int,
+        end: Int,
+        replacement: String,
+        line: Int,
+    ) {
+        var index = 0
+        while (index < replacement.length) {
+            val char = replacement[index++]
+            if (char != '\\' || index == replacement.length) {
+                append(char)
+                continue
+            }
+            when (val escape = replacement[index++]) {
+                '\\' -> append('\\')
+                '0',
+                '&' -> append(text, start, end)
+                '`' -> append(text, 0, start)
+                '\'' -> append(text, end, text.length)
+                in '1'..'9',
+                '+' -> Unit // A literal search has no captures.
+                'k' -> {
+                    if (replacement.getOrNull(index) == '<')
+                        throw LiquidRenderException("internal", line)
+                    append("\\k")
+                }
+                else -> append('\\').append(escape)
+            }
+        }
+    }
 
     fun replaceLast(value: Any?, search: Any?, replacement: Any?, line: Int): String {
         val text = liquidString(value, line)

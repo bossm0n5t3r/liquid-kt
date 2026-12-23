@@ -6,6 +6,17 @@ import kotlin.test.assertFailsWith
 
 // Expected values were rendered with the reference Ruby Liquid 5.14.
 class StringFilterTest {
+    @Test
+    fun `substitution expands Ruby escapes and empty patterns match between code points`() {
+        val template =
+            LiquidTemplate.compile(
+                "{{ 'aba' | replace_first: 'a', replacement }}|" +
+                    "{{ 'aba' | replace_last: 'a', replacement }}|" +
+                    "{{ 'a😀b' | replace: '', '-' }}"
+            )
+        assertEquals("aba|ab\\&|-a-😀-b-", template.render(mapOf("replacement" to "\\&")))
+    }
+
     private fun render(source: String, env: Map<String, Any?> = emptyMap()): String =
         LiquidTemplate.compile(source).render(env)
 

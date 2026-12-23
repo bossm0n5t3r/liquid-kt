@@ -15,7 +15,7 @@ internal object EmptyValue
 internal object BlankValue
 
 // Keeps the literal's output format when the value passes through an assignment or filter.
-internal class DecimalLiteralValue(val decimal: BigDecimal) :
+internal class DecimalLiteralValue(val decimal: BigDecimal, val negativeZero: Boolean) :
     BigDecimal(decimal.unscaledValue(), decimal.scale()) {
     override fun toByte(): Byte = decimal.toByte()
 
@@ -33,8 +33,7 @@ internal fun liquidEquals(left: Any?, right: Any?): Boolean =
         left === EmptyValue -> isEmpty(right)
         right === BlankValue -> isBlank(left)
         left === BlankValue -> isBlank(right)
-        left is Number && right is Number ->
-            number(left, 0).toBigDecimal().compareTo(number(right, 0).toBigDecimal()) == 0
+        left is Number && right is Number -> compareNumbers(left, right, 0) == 0
         else -> left == right
     }
 
@@ -45,8 +44,7 @@ internal fun liquidEquals(left: Any?, right: Any?): Boolean =
  */
 internal fun liquidOrder(left: Any?, right: Any?, line: Int): Int? =
     when (left) {
-        is Number if right is Number ->
-            number(left, line).toBigDecimal().compareTo(number(right, line).toBigDecimal())
+        is Number if right is Number -> compareNumbers(left, right, line)
 
         is String if right is String -> compareCodePoints(left, right)
         is Number if right is String ->
@@ -61,6 +59,25 @@ internal fun liquidOrder(left: Any?, right: Any?, line: Int): Int? =
                 line,
             )
 
+        else -> null
+    }
+
+private fun compareNumbers(left: Number, right: Number, line: Int): Int? {
+    val leftSpecial = nonFiniteDouble(left)
+    val rightSpecial = nonFiniteDouble(right)
+    return when {
+        leftSpecial?.isNaN() == true || rightSpecial?.isNaN() == true -> null
+        leftSpecial != null && rightSpecial != null -> leftSpecial.compareTo(rightSpecial)
+        leftSpecial != null -> leftSpecial.compareTo(0.0)
+        rightSpecial != null -> 0.0.compareTo(rightSpecial)
+        else -> number(left, line).toBigDecimal().compareTo(number(right, line).toBigDecimal())
+    }
+}
+
+private fun nonFiniteDouble(value: Number): Double? =
+    when (value) {
+        is Double -> value.takeUnless { it.isFinite() }
+        is Float -> value.toDouble().takeUnless { it.isFinite() }
         else -> null
     }
 
@@ -95,9 +112,8 @@ internal fun liquidContains(left: Any?, right: Any?, line: Int): Boolean {
         is String -> left.contains(buildString { appendValue(right, line) })
         is LiquidRange ->
             right is Number &&
-                number(right, line).toBigDecimal().let {
-                    it >= BigDecimal(left.start) && it <= BigDecimal(left.end)
-                }
+                (compareNumbers(right, left.start, line)?.let { it >= 0 } == true) &&
+                (compareNumbers(right, left.end, line)?.let { it <= 0 } == true)
         is LiquidDrop -> false
         is Iterable<*> -> left.any { liquidEquals(it, right) }
         is Array<*> -> left.any { liquidEquals(it, right) }
@@ -211,7 +227,7 @@ private fun StringBuilder.appendScalarBody(value: Any, line: Int) {
         is Int,
         is Long,
         is BigInteger -> append(value)
-        is DecimalLiteralValue -> appendRubyFloat(value.decimal)
+        is DecimalLiteralValue -> appendRubyFloat(value.decimal, negativeZero = value.negativeZero)
         is BigDecimal -> appendPlainDecimal(value.stripTrailingZeros())
         is Double -> appendRubyFloat(value)
         is Float -> appendRubyFloat(value)
