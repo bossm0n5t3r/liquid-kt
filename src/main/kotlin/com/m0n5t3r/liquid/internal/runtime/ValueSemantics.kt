@@ -6,10 +6,14 @@ import com.m0n5t3r.liquid.internal.runtime.drop.liquidValue
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.util.IdentityHashMap
+import kotlin.math.abs
 
 internal object EmptyValue
 
 internal object BlankValue
+
+internal const val RUBY_ASCII_WHITESPACE = " \t\n\r\u000b\u000c"
+internal const val RUBY_STRIP_WHITESPACE = RUBY_ASCII_WHITESPACE + "\u0000"
 
 internal fun isTruthy(value: Any?): Boolean = value != null && value != false
 
@@ -23,6 +27,74 @@ internal fun liquidEquals(left: Any?, right: Any?): Boolean =
             number(left, 0).toBigDecimal().compareTo(number(right, 0).toBigDecimal()) == 0
         else -> left == right
     }
+
+/**
+ * Ordering follows Ruby: numbers compare with numbers and strings with strings (by code point,
+ * matching UTF-8 byte order). Mixing a number and a string is an error; any other operand type
+ * cannot be ordered and yields `null`.
+ */
+internal fun liquidOrder(left: Any?, right: Any?, line: Int): Int? =
+    when (left) {
+        is Number if right is Number ->
+            number(left, line).toBigDecimal().compareTo(number(right, line).toBigDecimal())
+
+        is String if right is String -> compareCodePoints(left, right)
+        is Number if right is String ->
+            throw LiquidRenderException(
+                "comparison of ${rubyNumberClass(left)} with String failed",
+                line,
+            )
+
+        is String if right is Number ->
+            throw LiquidRenderException(
+                "comparison of String with ${buildString { appendValue(right, line) }} failed",
+                line,
+            )
+
+        else -> null
+    }
+
+private fun rubyNumberClass(value: Number): String =
+    when (value) {
+        is BigDecimal,
+        is Double,
+        is Float -> "Float"
+        else -> "Integer"
+    }
+
+internal fun compareCodePoints(left: String, right: String): Int {
+    var i = 0
+    var j = 0
+    while (i < left.length && j < right.length) {
+        val a = left.codePointAt(i)
+        val b = right.codePointAt(j)
+        if (a != b) return a.compareTo(b)
+        i += Character.charCount(a)
+        j += Character.charCount(b)
+    }
+    return (i < left.length).compareTo(j < right.length)
+}
+
+/**
+ * Strings test for a substring of the right side's output, collections for an equal element, and
+ * maps for an equal key. A falsy operand or any other left side yields false.
+ */
+internal fun liquidContains(left: Any?, right: Any?, line: Int): Boolean {
+    if (!isTruthy(left) || !isTruthy(right)) return false
+    return when (left) {
+        is String -> left.contains(buildString { appendValue(right, line) })
+        is LiquidRange ->
+            right is Number &&
+                number(right, line).toBigDecimal().let {
+                    it >= BigDecimal(left.start) && it <= BigDecimal(left.end)
+                }
+        is LiquidDrop -> false
+        is Iterable<*> -> left.any { liquidEquals(it, right) }
+        is Array<*> -> left.any { liquidEquals(it, right) }
+        is Map<*, *> -> left.keys.any { liquidEquals(it, right) }
+        else -> false
+    }
+}
 
 internal fun isEmpty(value: Any?): Boolean =
     when (value) {
@@ -60,9 +132,38 @@ internal fun number(value: Any?, line: Int): Number =
             if (!double.isFinite()) throw LiquidRenderException("Non-finite number", line)
             BigDecimal(value.toString())
         }
-        is String -> value.toBigIntegerOrNull() ?: value.toBigDecimalOrNull() ?: BigInteger.ZERO
+        is String -> stringNumber(value)
         else -> BigInteger.ZERO
     }
+
+private val DECIMAL_NUMBER = Regex("-?[0-9]+\\.[0-9]+")
+
+// Ruby's Utils.to_number: a plain decimal becomes a decimal, anything else uses String#to_i.
+private fun stringNumber(text: String): Number {
+    val stripped = text.trim { it in RUBY_STRIP_WHITESPACE }
+    return if (DECIMAL_NUMBER.matches(stripped)) BigDecimal(stripped) else leadingInteger(text)
+}
+
+// Ruby's String#to_i: optional whitespace and sign, then digits joined by single underscores.
+internal fun leadingInteger(text: String): BigInteger {
+    var index = 0
+    while (index < text.length && text[index] in RUBY_ASCII_WHITESPACE) index++
+    val negative = index < text.length && text[index] == '-'
+    if (index < text.length && text[index] in "+-") index++
+    val digits = StringBuilder()
+    while (index < text.length) {
+        val c = text[index]
+        if (c in '0'..'9') digits.append(c)
+        else if (
+            c != '_' || digits.isEmpty() || index + 1 >= text.length || text[index + 1] !in '0'..'9'
+        )
+            break
+        index++
+    }
+    if (digits.isEmpty()) return BigInteger.ZERO
+    val value = BigInteger(digits.toString())
+    return if (negative) value.negate() else value
+}
 
 internal fun Number.toBigDecimal(): BigDecimal =
     when (this) {
@@ -99,6 +200,7 @@ private fun StringBuilder.appendScalarBody(value: Any, line: Int) {
         is Int,
         is Long,
         is BigInteger -> append(value)
+        // Like Ruby's BigDecimal#to_s('F'), a decimal is always written out in full.
         is BigDecimal -> {
             val normalized = value.stripTrailingZeros()
             append(normalized.toPlainString())
@@ -106,11 +208,11 @@ private fun StringBuilder.appendScalarBody(value: Any, line: Int) {
         }
         is Double -> {
             if (!value.isFinite()) throw LiquidRenderException("Non-finite number", line)
-            append(value)
+            appendRubyFloat(value.toString())
         }
         is Float -> {
             if (!value.isFinite()) throw LiquidRenderException("Non-finite number", line)
-            append(value)
+            appendRubyFloat(value.toString())
         }
         else ->
             throw LiquidRenderException(
@@ -118,6 +220,29 @@ private fun StringBuilder.appendScalarBody(value: Any, line: Int) {
                 line,
             )
     }
+}
+
+/** Ruby's `Float#to_s` uses plain notation for zero and `0.0001 <= abs(value) < 1e15`. */
+private fun StringBuilder.appendRubyFloat(text: String) {
+    val normalized = BigDecimal(text).stripTrailingZeros()
+    if (normalized.signum() == 0) {
+        if (text.startsWith('-')) append('-')
+        append("0.0")
+        return
+    }
+    val digits = normalized.unscaledValue().abs().toString()
+    // The value is 0.digits × 10^pointPosition.
+    val pointPosition = digits.length - normalized.scale()
+    if (pointPosition in -3..15) {
+        append(normalized.toPlainString())
+        if (normalized.scale() <= 0) append(".0")
+        return
+    }
+    if (normalized.signum() < 0) append('-')
+    append(digits[0]).append('.').append(digits.substring(1).ifEmpty { "0" })
+    val exponent = pointPosition - 1
+    append(if (exponent < 0) "e-" else "e+")
+    append(abs(exponent).toString().padStart(2, '0'))
 }
 
 internal fun inspectList(values: List<Any?>, line: Int): String = buildString {
@@ -216,6 +341,9 @@ private fun StringBuilder.appendArrayInspect(
     append(']')
 }
 
+/** Ruby's `String#inspect`. */
+internal fun rubyInspect(value: String): String = buildString { appendRubyString(value) }
+
 private fun StringBuilder.appendRubyString(value: String) {
     append('"')
     var index = 0
@@ -265,4 +393,4 @@ private fun StringBuilder.appendUnicodeEscape(codePoint: Int) {
     }
 }
 
-private val HEX_DIGITS = "0123456789ABCDEF"
+private const val HEX_DIGITS = "0123456789ABCDEF"
