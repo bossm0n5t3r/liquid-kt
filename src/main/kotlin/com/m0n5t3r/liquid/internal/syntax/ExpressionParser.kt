@@ -75,7 +75,8 @@ internal class ExpressionParser(private val tokens: List<Token>) {
                 matchIdentifier("or") -> LogicalOperator.OR
                 else -> return left
             }
-        // Liquid groups condition chains from the right, without and/or precedence.
+        // Liquid groups conditions from the right with equal precedence for `and` and `or`.
+        // For example, `a or b and c` groups as `a or (b and c)`.
         return LogicalExpression(left, operator, parseLogical(), line)
     }
 

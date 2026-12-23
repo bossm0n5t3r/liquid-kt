@@ -99,7 +99,7 @@ class TableRowTest {
             open + cell(1, "x=1") + cell(2, "y=2") + close,
             render("{% tablerow i in h %}{{ i[0] }}={{ i[1] }}{% endtablerow %}"),
         )
-        // A string is one item, whatever the offset and limit.
+        // This non-empty string is one item even with offset:9 and limit:0.
         assertEquals(
             open + cell(1, "abc") + close,
             render("{% tablerow i in s offset:9 limit:0 %}{{ i }}{% endtablerow %}"),

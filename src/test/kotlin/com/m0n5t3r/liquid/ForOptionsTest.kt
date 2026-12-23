@@ -6,9 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
 class ForOptionsTest {
-    // ------------------------------------------------------------------------
     // Helpers
-    // ------------------------------------------------------------------------
 
     private fun render(source: String, env: Map<String, Any?> = emptyMap()): String =
         LiquidTemplate.compile(source).render(env)
@@ -23,9 +21,7 @@ class ForOptionsTest {
         assertEquals(line, error.line)
     }
 
-    // ------------------------------------------------------------------------
     // Literal option values
-    // ------------------------------------------------------------------------
 
     @Test
     fun `limit restricts number of iterations`() {
@@ -55,9 +51,7 @@ class ForOptionsTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // Dynamic dot and bracket lookup
-    // ------------------------------------------------------------------------
 
     @Test
     fun `dynamic limit from dotted map`() {
@@ -92,9 +86,7 @@ class ForOptionsTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // Attribute order, commas, and duplicate precedence
-    // ------------------------------------------------------------------------
 
     @Test
     fun `limit and offset can be swapped`() {
@@ -138,9 +130,7 @@ class ForOptionsTest {
         assertParseError("{% for i in (1..5) reversed reversed %}{% endfor %}", line = 1)
     }
 
-    // ------------------------------------------------------------------------
     // Slice-before-reverse reference behavior
-    // ------------------------------------------------------------------------
 
     @Test
     fun `reversed limit returns the leading slice in reverse order`() {
@@ -158,9 +148,7 @@ class ForOptionsTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // Loop metadata and parentloop nesting
-    // ------------------------------------------------------------------------
 
     @Test
     fun `metadata reflects the selected segment length`() {
@@ -230,9 +218,7 @@ class ForOptionsTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // Empty, zero, out-of-bounds, and negative options
-    // ------------------------------------------------------------------------
 
     @Test
     fun `empty collection renders else branch with options`() {
@@ -290,9 +276,7 @@ class ForOptionsTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // Numeric coercion and render errors
-    // ------------------------------------------------------------------------
 
     @Test
     fun `integer string limit coerces`() {
@@ -430,9 +414,7 @@ class ForOptionsTest {
         }
     }
 
-    // ------------------------------------------------------------------------
     // Collection kinds
-    // ------------------------------------------------------------------------
 
     @Test
     fun `limit works with kotlin list`() {
@@ -522,9 +504,7 @@ class ForOptionsTest {
         assertEquals(listOf<Any?>("a", "b", "c"), consumed)
     }
 
-    // ------------------------------------------------------------------------
     // BigInteger ranges with huge bounds
-    // ------------------------------------------------------------------------
 
     @Test
     fun `huge range limit stays lazy`() {
@@ -583,9 +563,7 @@ class ForOptionsTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // offset:continue
-    // ------------------------------------------------------------------------
 
     @Test
     fun `continue first use starts at zero`() {
@@ -773,9 +751,7 @@ class ForOptionsTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // Malformed attributes and syntax errors
-    // ------------------------------------------------------------------------
 
     @Test
     fun `reversed must come before attributes`() {

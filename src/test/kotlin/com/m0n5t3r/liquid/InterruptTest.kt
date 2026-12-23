@@ -13,9 +13,7 @@ class InterruptTest {
         assertEquals(line, error.line)
     }
 
-    // ------------------------------------------------------------------------
     // Direct break and continue
-    // ------------------------------------------------------------------------
 
     @Test
     fun `break exits the loop early`() {
@@ -47,9 +45,7 @@ class InterruptTest {
         assertEquals("123", render("{% for i in (1..3) %}{{ i }}{% continue %}{{ i }}{% endfor %}"))
     }
 
-    // ------------------------------------------------------------------------
     // Mixed signals: first interrupt wins within a body
-    // ------------------------------------------------------------------------
 
     @Test
     fun `break before continue wins and stops the loop`() {
@@ -67,9 +63,7 @@ class InterruptTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // Output, assignment, and error skipping
-    // ------------------------------------------------------------------------
 
     @Test
     fun `assignment before break persists`() {
@@ -121,9 +115,7 @@ class InterruptTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // Branch propagation through if, elsif, else, unless, and case
-    // ------------------------------------------------------------------------
 
     @Test
     fun `break propagates through selected if branch`() {
@@ -251,9 +243,7 @@ class InterruptTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // Capture stores the prefix before propagation and nests correctly
-    // ------------------------------------------------------------------------
 
     @Test
     fun `capture stores prefix before break propagation`() {
@@ -295,9 +285,7 @@ class InterruptTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // Nested loops consume the nearest enclosing loop
-    // ------------------------------------------------------------------------
 
     @Test
     fun `break in inner loop stops only the inner loop`() {
@@ -319,9 +307,7 @@ class InterruptTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // Empty for else propagates to enclosing loop or root
-    // ------------------------------------------------------------------------
 
     @Test
     fun `break in for else propagates to enclosing loop`() {
@@ -359,9 +345,7 @@ class InterruptTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // Scope restoration and persistent assignments
-    // ------------------------------------------------------------------------
 
     @Test
     fun `loop variable is restored after break`() {
@@ -389,9 +373,7 @@ class InterruptTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // For loop metadata with continue and reversed options
-    // ------------------------------------------------------------------------
 
     @Test
     fun `metadata reflects source position after break`() {
@@ -425,9 +407,7 @@ class InterruptTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // offset:continue saves the full selected segment even if the body breaks
-    // ------------------------------------------------------------------------
 
     @Test
     fun `offset continue saves full selected segment when first loop breaks immediately`() {
@@ -451,9 +431,7 @@ class InterruptTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // Huge BigInteger ranges
-    // ------------------------------------------------------------------------
 
     @Test
     fun `break works in huge BigInteger range`() {
@@ -478,9 +456,7 @@ class InterruptTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // Collection kinds
-    // ------------------------------------------------------------------------
 
     @Test
     fun `break works with kotlin list`() {
@@ -529,9 +505,7 @@ class InterruptTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // Outside loops
-    // ------------------------------------------------------------------------
 
     @Test
     fun `break outside loop stops remaining root output`() {
@@ -559,9 +533,7 @@ class InterruptTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // Repeated renders reset state
-    // ------------------------------------------------------------------------
 
     @Test
     fun `interrupt state resets between renders of the same compiled template`() {
@@ -584,9 +556,7 @@ class InterruptTest {
         assertEquals("1", template.render(mapOf("x" to 0)))
     }
 
-    // ------------------------------------------------------------------------
     // Ignored trailing tag markup
-    // ------------------------------------------------------------------------
 
     @Test
     fun `break ignores trailing markup`() {

@@ -93,7 +93,6 @@ internal data class BinaryExpression(
     val line: Int,
 ) : ExpressionNode
 
-// Chains group from the right without precedence: `a or b and c` is `a or (b and c)`.
 internal data class LogicalExpression(
     val left: ExpressionNode,
     val operator: LogicalOperator,

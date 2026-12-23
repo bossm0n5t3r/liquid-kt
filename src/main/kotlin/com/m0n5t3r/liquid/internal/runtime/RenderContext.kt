@@ -30,7 +30,6 @@ internal class RenderContext(
     // the render, which never hold it, so each one starts without a last output.
     private var ifChanged: String? = null
 
-    /** The last output of an `ifchanged` block. */
     fun lastIfChanged(): String? = ifChanged
 
     fun saveIfChanged(output: String) {

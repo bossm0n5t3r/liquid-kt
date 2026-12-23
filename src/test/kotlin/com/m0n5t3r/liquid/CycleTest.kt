@@ -13,9 +13,7 @@ class CycleTest {
         assertEquals(line, error.line)
     }
 
-    // ------------------------------------------------------------------------
     // Basic cycling
-    // ------------------------------------------------------------------------
 
     @Test
     fun `single value cycle repeats on every invocation`() {
@@ -75,9 +73,7 @@ class CycleTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // Dynamic / variable-containing cycles
-    // ------------------------------------------------------------------------
 
     @Test
     fun `cycles containing variables are independent per tag instance`() {
@@ -115,9 +111,7 @@ class CycleTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // Named groups
-    // ------------------------------------------------------------------------
 
     @Test
     fun `named cycles share state by evaluated group value`() {
@@ -214,9 +208,7 @@ class CycleTest {
         assertEquals("ad", template.render(mapOf("name" to "g")))
     }
 
-    // ------------------------------------------------------------------------
     // Group lookups and value types
-    // ------------------------------------------------------------------------
 
     @Test
     fun `dotted lookup can name a group`() {
@@ -307,9 +299,7 @@ class CycleTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // Shared groups with mismatched lengths
-    // ------------------------------------------------------------------------
 
     @Test
     fun `shared group with shorter second list yields nil and resets`() {
@@ -329,9 +319,7 @@ class CycleTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // Lazy evaluation
-    // ------------------------------------------------------------------------
 
     @Test
     fun `only the selected value is evaluated for output in variable cycles`() {
@@ -365,9 +353,7 @@ class CycleTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // Branches, capture, interrupts, and state isolation
-    // ------------------------------------------------------------------------
 
     @Test
     fun `cycle inside an executed if branch shares global state`() {

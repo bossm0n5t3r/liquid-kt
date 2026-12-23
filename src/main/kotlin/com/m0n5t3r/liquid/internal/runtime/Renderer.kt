@@ -422,7 +422,8 @@ private fun StringBuilder.renderLoop(node: ForNode, context: RenderContext) {
     val items =
         when (value) {
             is LiquidRange -> emptyList()
-            // A string is one item, whatever the offset and limit.
+            // An empty string yields no items. Any other string yields one, ignoring offset and
+            // limit.
             is String -> if (value.isEmpty()) emptyList() else listOf(value)
             is List<*> -> value
             is Array<*> -> value.asList()
@@ -522,7 +523,8 @@ private fun StringBuilder.renderTableRow(node: TableRowNode, context: RenderCont
         items =
             atLine(node.line) {
                 when (value) {
-                    // A string is one item, whatever the offset and limit.
+                    // An empty string yields no items. Any other string yields one, ignoring offset
+                    // and limit.
                     is String -> if (value.isEmpty()) emptyList() else listOf(value)
                     is Array<*> -> selectItems(value.asList(), from, to)
                     is Map<*, *> ->

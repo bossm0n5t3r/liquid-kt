@@ -21,9 +21,7 @@ class CounterTest {
         assertEquals(line, error.line)
     }
 
-    // ------------------------------------------------------------------------
     // Basic increment/decrement sequence
-    // ------------------------------------------------------------------------
 
     @Test
     fun `increment starts at zero and increases by one`() {
@@ -64,9 +62,7 @@ class CounterTest {
         assertEquals("start\n0\nend", render("start\n{% increment x %}\nend"))
     }
 
-    // ------------------------------------------------------------------------
     // Ordinary lookup after updates
-    // ------------------------------------------------------------------------
 
     @Test
     fun `lookup returns the updated counter value`() {
@@ -86,9 +82,7 @@ class CounterTest {
         assertEquals("0001", render("{% increment x %}{% decrement x %}{% increment x %}{{ x }}"))
     }
 
-    // ------------------------------------------------------------------------
     // Assign and capture separation
-    // ------------------------------------------------------------------------
 
     @Test
     fun `assign is independent from the counter`() {
@@ -129,9 +123,7 @@ class CounterTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // The environment never seeds a counter
-    // ------------------------------------------------------------------------
 
     @Test
     fun `environment values of any type do not seed the counter`() {
@@ -157,9 +149,7 @@ class CounterTest {
         assertEquals("-1 -1", render("{%decrement port %} {{ port }}", mapOf("port" to 10)))
     }
 
-    // ------------------------------------------------------------------------
     // Caller environment immutability
-    // ------------------------------------------------------------------------
 
     @Test
     fun `rendering does not modify the caller environment map`() {
@@ -168,9 +158,7 @@ class CounterTest {
         assertEquals(mapOf<String, Any?>("x" to 10), env)
     }
 
-    // ------------------------------------------------------------------------
     // Loop shadowing and restore
-    // ------------------------------------------------------------------------
 
     @Test
     fun `loop variable shadows counter lookup inside the loop`() {
@@ -201,9 +189,7 @@ class CounterTest {
         assertEquals("012", render("{% for x in (1..2) %}{% increment x %}{% endfor %}{{ x }}"))
     }
 
-    // ------------------------------------------------------------------------
     // Branches, capture, break and continue
-    // ------------------------------------------------------------------------
 
     @Test
     fun `counter updates only in executed branches`() {
@@ -262,9 +248,7 @@ class CounterTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // Fresh state per render
-    // ------------------------------------------------------------------------
 
     @Test
     fun `counter state is fresh for each render of the same template`() {
@@ -284,9 +268,7 @@ class CounterTest {
         assertEquals("01", template.render(mapOf("divisor" to 1)))
     }
 
-    // ------------------------------------------------------------------------
     // Identifier names
-    // ------------------------------------------------------------------------
 
     @Test
     fun `counter accepts identifiers with hyphens and trailing question marks`() {

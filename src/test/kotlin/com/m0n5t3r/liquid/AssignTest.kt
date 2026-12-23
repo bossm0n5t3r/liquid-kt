@@ -17,9 +17,7 @@ class AssignTest {
         assertEquals(line, error.line)
     }
 
-    // ------------------------------------------------------------------------
     // No output and whitespace preservation
-    // ------------------------------------------------------------------------
 
     @Test
     fun `assign emits nothing and preserves surrounding whitespace`() {
@@ -27,9 +25,7 @@ class AssignTest {
         assertEquals("start\n\nend1", render("start\n{% assign x = 1 %}\nend{{ x }}"))
     }
 
-    // ------------------------------------------------------------------------
     // Literal value types
-    // ------------------------------------------------------------------------
 
     @Test
     fun `literal string int large int decimal bool and nil are preserved`() {
@@ -65,9 +61,7 @@ class AssignTest {
         assertEquals("-7|1.5", render("{% assign n = -7 %}{{ n }}|{% assign d = 1.50 %}{{ d }}"))
     }
 
-    // ------------------------------------------------------------------------
     // Variable copy and overwrite
-    // ------------------------------------------------------------------------
 
     @Test
     fun `assigned variable copies the value and is unaffected by source rebinding`() {
@@ -112,9 +106,7 @@ class AssignTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // Chained and self-referential assignments
-    // ------------------------------------------------------------------------
 
     @Test
     fun `chained assignments and self updates see the current value on RHS`() {
@@ -134,9 +126,7 @@ class AssignTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // Dot, bracket, and dynamic lookup
-    // ------------------------------------------------------------------------
 
     @Test
     fun `assignment from dotted bracket and dynamic lookups`() {
@@ -171,9 +161,7 @@ class AssignTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // Containers retain lookup and iteration semantics
-    // ------------------------------------------------------------------------
 
     @Test
     fun `assigned list retains indexing and iteration`() {
@@ -237,9 +225,7 @@ class AssignTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // Filters
-    // ------------------------------------------------------------------------
 
     @Test
     fun `known filter chains and arguments evaluate on assignment`() {
@@ -277,9 +263,7 @@ class AssignTest {
         assertRenderError("first\n{% assign x = 1 | abs: 2 %}", line = 2)
     }
 
-    // ------------------------------------------------------------------------
     // Assigned values feed downstream consumers
-    // ------------------------------------------------------------------------
 
     @Test
     fun `assigned variables feed for options and bracket lookup`() {
@@ -300,9 +284,7 @@ class AssignTest {
         )
     }
 
-    // ------------------------------------------------------------------------
     // LiquidDrop assignment
-    // ------------------------------------------------------------------------
 
     @Test
     fun `assigned drop retains property lookup`() {
