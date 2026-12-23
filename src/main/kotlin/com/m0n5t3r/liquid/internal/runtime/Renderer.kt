@@ -1,8 +1,11 @@
 package com.m0n5t3r.liquid.internal.runtime
 
 import com.m0n5t3r.liquid.LiquidDrop
+import com.m0n5t3r.liquid.LiquidException
 import com.m0n5t3r.liquid.LiquidFileSystem
+import com.m0n5t3r.liquid.LiquidParseException
 import com.m0n5t3r.liquid.LiquidRenderException
+import com.m0n5t3r.liquid.LiquidResourceLimitException
 import com.m0n5t3r.liquid.internal.runtime.drop.ForLoopDrop
 import com.m0n5t3r.liquid.internal.runtime.drop.TableRowLoopDrop
 import com.m0n5t3r.liquid.internal.runtime.drop.convertDrop
@@ -18,6 +21,7 @@ import com.m0n5t3r.liquid.internal.syntax.IfChangedNode
 import com.m0n5t3r.liquid.internal.syntax.IfNode
 import com.m0n5t3r.liquid.internal.syntax.IncludeNode
 import com.m0n5t3r.liquid.internal.syntax.InterruptNode
+import com.m0n5t3r.liquid.internal.syntax.LocatedNode
 import com.m0n5t3r.liquid.internal.syntax.Node
 import com.m0n5t3r.liquid.internal.syntax.OutputNode
 import com.m0n5t3r.liquid.internal.syntax.RenderNode
@@ -37,10 +41,26 @@ internal fun render(
     clock: Clock,
     fileSystem: LiquidFileSystem?,
     resources: ResourceTracker? = null,
+    errors: MutableList<LiquidException>? = null,
+    lineNumbers: Boolean = true,
 ): String {
-    resources?.start(1)
-    val context = RenderContext(environment, clock, PartialCache(fileSystem), resources = resources)
-    return buildString { renderNodes(root.children, context, 1) }
+    val context =
+        RenderContext(
+            environment,
+            clock,
+            PartialCache(fileSystem),
+            resources = resources,
+            errors = errors,
+            lineNumbers = lineNumbers,
+        )
+    return try {
+        resources?.start(1)
+        buildString { renderNodes(root.children, context, 1) }
+    } catch (error: LiquidResourceLimitException) {
+        if (errors == null) throw error
+        errors.add(error)
+        "Liquid error: ${error.message}"
+    }
 }
 
 /**
@@ -51,60 +71,91 @@ private fun StringBuilder.renderNodes(nodes: List<Node>, context: RenderContext,
     val resources = context.resources
     resources?.addRenderScore(nodes.size.toLong(), line)
     for (node in nodes) {
-        when (node) {
-            is InterruptNode -> context.pushInterrupt(node)
-            is TextNode -> {
-                append(node.text)
-                resources?.addWrite(this, line)
-                continue
-            }
-            is SilentNode -> {}
-            is OutputNode ->
-                appendValue(atLine(node.line) { evaluate(node.expression, context) }, node.line)
-            is IfNode -> renderIf(node, context)
-            is CaseNode -> renderCase(node, context)
-            is ForNode -> renderLoop(node, context)
-            is TableRowNode -> renderTableRow(node, context)
-            is CycleNode -> renderCycle(node, context)
-            is CounterNode -> renderCounter(node, context)
-            is IncludeNode -> renderInclude(node, context)
-            is RenderNode -> renderPartial(node, context)
-            is AssignNode -> {
-                val value =
-                    atLine(node.line) {
-                        convertDrop(
-                            evaluate(node.expression, context),
-                            node.line,
-                            materialize = false,
-                        )
-                    }
-                context.assign(node.name, value)
-                resources?.scoreAssignment(value, node.line)
-            }
-            is IfChangedNode -> {
-                val buffer = StringBuilder()
-                buffer.renderNodes(node.children, context, node.line)
-                resources?.release(buffer)
-                val output = buffer.toString()
-                if (output != context.lastIfChanged()) {
-                    context.saveIfChanged(output)
-                    append(output)
-                }
-            }
-            is CaptureNode -> {
-                val buffer = StringBuilder()
-                if (resources == null) buffer.renderNodes(node.children, context, node.line)
-                else {
-                    resources.capture { buffer.renderNodes(node.children, context, node.line) }
-                    resources.release(buffer)
-                }
-                context.assign(node.name, buffer.toString())
-            }
+        try {
+            renderNode(node, context)
+        } catch (error: LiquidException) {
+            if (error is LiquidResourceLimitException) throw error
+            // Ruby assigns the node's line to runtime errors. The exception itself can point
+            // more precisely at an expression within that node.
+            val errorLine =
+                if (error is LiquidParseException) error.line
+                else (node as? LocatedNode)?.line ?: error.line
+            appendInlineError(error, context, context.templateName, errorLine)
         }
         // Like Liquid, an interrupt stops the block before the write is scored.
-        if (context.hasInterrupt()) return
+        if (node !is TextNode && context.hasInterrupt()) return
         resources?.addWrite(this, line)
     }
+}
+
+private fun StringBuilder.renderNode(node: Node, context: RenderContext) {
+    val resources = context.resources
+    when (node) {
+        is InterruptNode -> context.pushInterrupt(node)
+        is TextNode -> append(node.text)
+        is SilentNode -> {}
+        is OutputNode ->
+            appendValue(atLine(node.line) { evaluate(node.expression, context) }, node.line)
+        is IfNode -> renderIf(node, context)
+        is CaseNode -> renderCase(node, context)
+        is ForNode -> renderLoop(node, context)
+        is TableRowNode -> renderTableRow(node, context)
+        is CycleNode -> renderCycle(node, context)
+        is CounterNode -> renderCounter(node, context)
+        is IncludeNode -> renderInclude(node, context)
+        is RenderNode -> renderPartial(node, context)
+        is AssignNode -> {
+            val value =
+                atLine(node.line) {
+                    convertDrop(
+                        evaluate(node.expression, context),
+                        node.line,
+                        materialize = false,
+                    )
+                }
+            context.assign(node.name, value)
+            resources?.scoreAssignment(value, node.line)
+        }
+        is IfChangedNode -> {
+            val buffer = StringBuilder()
+            buffer.renderNodes(node.children, context, node.line)
+            resources?.release(buffer)
+            val output = buffer.toString()
+            if (output != context.lastIfChanged()) {
+                context.saveIfChanged(output)
+                append(output)
+            }
+        }
+        is CaptureNode -> {
+            val buffer = StringBuilder()
+            if (resources == null) buffer.renderNodes(node.children, context, node.line)
+            else {
+                resources.capture { buffer.renderNodes(node.children, context, node.line) }
+                resources.release(buffer)
+            }
+            context.assign(node.name, buffer.toString())
+        }
+    }
+}
+
+private fun StringBuilder.appendInlineError(
+    error: LiquidException,
+    context: RenderContext,
+    templateName: String?,
+    line: Int = error.line,
+) {
+    val errors = context.errors ?: throw error
+    errors.add(error)
+    append(if (error is LiquidParseException) "Liquid syntax error" else "Liquid error")
+    val markup = (error as? LiquidParseException)?.markupContext
+    val displayLine = markup?.line ?: line
+    if (context.lineNumbers && displayLine > 0) {
+        append(" (")
+        if (templateName != null) append(templateName).append(' ')
+        append("line ").append(displayLine).append(')')
+    }
+    append(": ").append(error.message)
+    if (markup != null) append(" in \"").append(markup.markup).append('"')
 }
 
 // Liquid's If renders one branch's block; an elsif is a branch of the same tag, not a block.
@@ -125,10 +176,29 @@ private fun StringBuilder.renderIf(node: IfNode, context: RenderContext) {
 }
 
 // A partial renders as a template of its own, so Liquid's Template#render starts its scores over.
-private fun StringBuilder.renderPartialRoot(nodes: List<Node>, context: RenderContext, line: Int) {
-    context.resources?.start(line)
-    renderNodes(nodes, context, 1)
+private fun StringBuilder.renderPartialRoot(
+    partial: RootNode,
+    name: String,
+    context: RenderContext,
+    line: Int,
+) {
+    val previousName = context.templateName
+    context.templateName = name
+    try {
+        context.resources?.start(line)
+        renderNodes(partial.children, context, 1)
+    } finally {
+        context.templateName = previousName
+    }
 }
+
+private fun StringBuilder.loadPartial(name: String, line: Int, context: RenderContext): RootNode? =
+    try {
+        context.partials.load(name, line)
+    } catch (error: LiquidParseException) {
+        appendInlineError(error, context, name)
+        null
+    }
 
 // Mirrors Liquid::Include#render_to_output_buffer: the partial shares the caller's context in a
 // new scope, so it sees outer variables, its assignments leak out, and interrupts propagate.
@@ -142,7 +212,7 @@ private fun StringBuilder.renderInclude(node: IncludeNode, context: RenderContex
                 "Argument error in tag 'include' - Illegal template name",
                 node.line,
             )
-    val partial = context.partials.load(name, node.line)
+    val partial = loadPartial(name, node.line, context) ?: return
     val variableName = node.alias ?: name.substringAfterLast('/')
     val variable =
         if (node.variable != null) partialValue(node.variable, context, node.line)
@@ -163,11 +233,11 @@ private fun StringBuilder.renderInclude(node: IncludeNode, context: RenderContex
             }
         if (items == null) {
             scope[variableName] = variable
-            renderPartialRoot(partial.children, context, node.line)
+            renderPartialRoot(partial, name, context, node.line)
         } else {
             for (item in items) {
                 scope[variableName] = item
-                renderPartialRoot(partial.children, context, node.line)
+                renderPartialRoot(partial, name, context, node.line)
                 if (context.hasInterrupt()) break
             }
         }
@@ -180,7 +250,7 @@ private fun StringBuilder.renderInclude(node: IncludeNode, context: RenderContex
 // Mirrors Liquid::Render#render_tag: each render runs in a fresh isolated context that sees only
 // the environment and the attributes, which are evaluated in the caller's context.
 private fun StringBuilder.renderPartial(node: RenderNode, context: RenderContext) {
-    val partial = context.partials.load(node.name, node.line)
+    val partial = loadPartial(node.name, node.line, context) ?: return
     val variableName = node.alias ?: node.name.substringAfterLast('/')
     val variable = node.variable?.let { partialValue(it, context, node.line) }
 
@@ -191,7 +261,7 @@ private fun StringBuilder.renderPartial(node: RenderNode, context: RenderContext
             inner.assign(key, partialValue(expression, context, node.line))
         }
         if (value != null) inner.assign(variableName, value)
-        renderPartialRoot(partial.children, inner, node.line)
+        renderPartialRoot(partial, node.name, inner, node.line)
         forloop?.advance()
     }
 

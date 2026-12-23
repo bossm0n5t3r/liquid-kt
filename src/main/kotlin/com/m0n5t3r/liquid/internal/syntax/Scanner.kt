@@ -35,8 +35,11 @@ internal fun scanTemplate(source: String): List<Segment> {
         }
         val end = source.indexOf(if (isTag) "%}" else "}}", position + 2)
         if (end < 0) {
+            val token = nextRubyToken(source, position).text
+            val delimiter = if (isTag) "Tag '$token'" else "Variable '$token'"
+            val terminator = if (isTag) """/\%\}/""" else """/\}\}/"""
             throw LiquidParseException(
-                if (isTag) "Unclosed tag" else "Unclosed output expression",
+                "$delimiter was not properly terminated with regexp: $terminator",
                 line,
             )
         }
@@ -86,7 +89,9 @@ internal fun scanTemplate(source: String): List<Segment> {
             if (name == "liquid") {
                 segments.add(scanLiquidTag(content.substring(name.length), tagLine))
             } else if (body == null) {
-                segments.add(TagSegment(tagLine, name, content))
+                segments.add(
+                    TagSegment(tagLine, name, inner.trimStart { it in RUBY_ASCII_WHITESPACE })
+                )
             } else {
                 // The raw body is kept as is: neither its own delimiters nor neighbors trim it.
                 segments.add(
@@ -147,7 +152,7 @@ private fun scanLiquidTag(markup: String, line: Int): LiquidTagSegment {
     var index = 0
     while (index < lines.size) {
         val lineNumber = line + index
-        val content = lines[index++].trim { it in RUBY_ASCII_WHITESPACE }
+        val content = lines[index++].trimStart { it in RUBY_ASCII_WHITESPACE }
         if (content.isEmpty()) continue
         when (val name = tagName(content)) {
             // A nested liquid tag reads only the rest of its own line.

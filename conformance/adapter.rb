@@ -14,7 +14,7 @@ end
 
 LiquidSpec.configure do |config|
   config.error_modes = [:strict2]
-  config.render_error_modes = [:raise]
+  config.render_error_modes = [:raise, :inline]
   # Capabilities outside this initial engine/transport target, not failed-spec exclusions.
   config.missing_features = [
     :ruby_types, :ruby_drops, :drop_class_output,

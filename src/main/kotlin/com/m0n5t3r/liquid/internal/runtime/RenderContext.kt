@@ -1,5 +1,6 @@
 package com.m0n5t3r.liquid.internal.runtime
 
+import com.m0n5t3r.liquid.LiquidException
 import com.m0n5t3r.liquid.LiquidRenderException
 import com.m0n5t3r.liquid.internal.runtime.drop.SelfDrop
 import com.m0n5t3r.liquid.internal.syntax.CycleNode
@@ -9,8 +10,8 @@ import java.time.Clock
 
 /**
  * One variable scope of a render. `render` runs its partial in an [isolatedSubcontext], which
- * shares only the environment, the clock, the partials and the resource scores; `include` reuses
- * its caller's context.
+ * shares the environment, clock, partials, resource scores and inline errors. `include` reuses its
+ * caller's context.
  */
 internal class RenderContext(
     private val environment: Map<String, Any?>,
@@ -20,7 +21,11 @@ internal class RenderContext(
     val includeDisabled: Boolean = false,
     /** Scores the render against its resource limits; null when it has none. */
     val resources: ResourceTracker? = null,
+    val errors: MutableList<LiquidException>? = null,
+    val lineNumbers: Boolean = true,
 ) {
+    var templateName: String? = null
+
     // Liquid's `registers[:ifchanged]`. An isolated context reads only the registers given to
     // the render, which never hold it, so each one starts without a last output.
     private var ifChanged: String? = null
@@ -62,6 +67,8 @@ internal class RenderContext(
             depth + 1,
             includeDisabled = true,
             resources = resources,
+            errors = errors,
+            lineNumbers = lineNumbers,
         )
     }
 

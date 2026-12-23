@@ -1,5 +1,7 @@
 package com.m0n5t3r.liquid.internal.syntax
 
+import com.m0n5t3r.liquid.internal.runtime.RUBY_ASCII_WHITESPACE
+
 internal sealed interface Segment {
     val line: Int
 }
@@ -24,7 +26,9 @@ internal data class TagSegment(
     val name: String,
     val content: String,
 ) : Segment {
-    /** The tag's arguments: everything after its name. */
-    val markup: String
+    val rawMarkup: String
         get() = content.substring(name.length)
+
+    val markup: String
+        get() = rawMarkup.trimEnd { it in RUBY_ASCII_WHITESPACE }
 }

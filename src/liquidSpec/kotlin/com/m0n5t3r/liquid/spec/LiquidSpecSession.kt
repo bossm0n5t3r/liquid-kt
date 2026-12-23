@@ -14,7 +14,6 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
@@ -170,7 +169,8 @@ internal class LiquidSpecSession {
             }
 
         return try {
-            val template = LiquidTemplate.compile(templateSource)
+            val template =
+                LiquidTemplate.compile(templateSource, lineNumbers = lineNumbers ?: false)
             val templateId = (++nextId).toString()
             templates[templateId] = template
             fileSystems[templateId] = LiquidFileSystem.of(files)
@@ -235,30 +235,9 @@ internal class LiquidSpecSession {
         }
         val options = optionsElement ?: JsonObject(emptyMap())
 
-        val strictErrorsElement = options["strict_errors"]
-        if (strictErrorsElement != null) {
-            if (
-                strictErrorsElement !is JsonPrimitive ||
-                    strictErrorsElement.isString ||
-                    strictErrorsElement.booleanOrNull == null
-            ) {
-                return ProcessResult.Response(
-                    errorResponse(
-                        id,
-                        CODE_INVALID_PARAMS,
-                        "Invalid params: strict_errors must be a boolean",
-                    )
-                )
-            }
-            if (strictErrorsElement.booleanOrNull == false) {
-                return ProcessResult.Response(
-                    errorResponse(
-                        id,
-                        CODE_INVALID_PARAMS,
-                        "Invalid params: strict_errors=false not supported",
-                    )
-                )
-            }
+        val strictErrors = booleanOrNull(options, "strict_errors")
+        if (strictErrors == null && options.containsKey("strict_errors")) {
+            throw InvalidParamsException("Invalid params: strict_errors must be a boolean")
         }
 
         val resourceLimits = options["resource_limits"]?.let(::resourceLimits)
@@ -292,7 +271,14 @@ internal class LiquidSpecSession {
         }
         val environment = jsonObjectToMap(environmentElement ?: JsonObject(emptyMap()))
 
-        val output = template.render(environment, clock, fileSystems[templateId], resourceLimits)
+        val output =
+            template.render(
+                environment,
+                clock,
+                fileSystems[templateId],
+                resourceLimits,
+                errors = if (strictErrors == false) mutableListOf() else null,
+            )
         return ProcessResult.Response(
             successResponse(
                 id,

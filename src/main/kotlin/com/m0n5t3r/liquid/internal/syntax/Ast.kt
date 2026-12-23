@@ -5,6 +5,10 @@ import java.math.BigInteger
 
 internal sealed interface Node
 
+internal sealed interface LocatedNode : Node {
+    val line: Int
+}
+
 /**
  * Template text. [verbatim] text (a raw body, or an empty stand-in for a tag Liquid counts as
  * output) is not a blank string, so blank blocks keep it.
@@ -17,7 +21,7 @@ internal data class TextNode(val text: String, val verbatim: Boolean = false) : 
  */
 internal data object SilentNode : Node
 
-internal data class OutputNode(val expression: ExpressionNode, val line: Int) : Node
+internal data class OutputNode(val expression: ExpressionNode, override val line: Int) : LocatedNode
 
 internal enum class InterruptNode : Node {
     BREAK,
@@ -108,17 +112,17 @@ internal data class IfNode(
     val condition: ExpressionNode,
     val children: List<Node>,
     val elseChildren: List<Node>,
-    val line: Int,
+    override val line: Int,
     val elsif: Boolean = false,
-) : Node
+) : LocatedNode
 
 internal data class CaseNode(
     val expression: ExpressionNode,
     val branches: List<CaseBranch>,
-    val line: Int,
+    override val line: Int,
     // Liquid never renders the text before the first `when`, but it counts toward blankness.
     val blankPrelude: Boolean = true,
-) : Node
+) : LocatedNode
 
 // An empty candidate list denotes else; order matters even for else branches.
 internal data class CaseBranch(
@@ -135,8 +139,8 @@ internal data class TableRowNode(
     val limit: ExpressionNode?,
     val offset: ExpressionNode?,
     val children: List<Node>,
-    val line: Int,
-) : Node
+    override val line: Int,
+) : LocatedNode
 
 internal data class ForNode(
     val variable: String,
@@ -148,8 +152,8 @@ internal data class ForNode(
     val reversed: Boolean,
     val children: List<Node>,
     val elseChildren: List<Node>,
-    val line: Int,
-) : Node
+    override val line: Int,
+) : LocatedNode
 
 /**
  * `{% include %}`: [name] is evaluated when rendering. [variable] is the `with`/`for` value; when
@@ -160,8 +164,8 @@ internal data class IncludeNode(
     val variable: ExpressionNode?,
     val alias: String?,
     val attributes: List<Pair<String, ExpressionNode>>,
-    val line: Int,
-) : Node
+    override val line: Int,
+) : LocatedNode
 
 /** `{% render %}`: [name] is a string literal; [isFor] marks `for` rather than `with`. */
 internal data class RenderNode(
@@ -170,36 +174,36 @@ internal data class RenderNode(
     val isFor: Boolean,
     val alias: String?,
     val attributes: List<Pair<String, ExpressionNode>>,
-    val line: Int,
-) : Node
+    override val line: Int,
+) : LocatedNode
 
 internal data class AssignNode(
     val name: String,
     val expression: ExpressionNode,
-    val line: Int,
-) : Node
+    override val line: Int,
+) : LocatedNode
 
 internal data class CaptureNode(
     val name: String,
     val children: List<Node>,
-    val line: Int,
-) : Node
+    override val line: Int,
+) : LocatedNode
 
 internal data class IfChangedNode(
     val children: List<Node>,
-    val line: Int,
-) : Node
+    override val line: Int,
+) : LocatedNode
 
 // Identity is significant for unnamed cycles containing dynamic expressions.
 internal class CycleNode(
     val group: ExpressionNode?,
     val values: List<ExpressionNode>,
-    val line: Int,
+    override val line: Int,
     val dynamicRanges: Map<Int, String> = emptyMap(),
-) : Node
+) : LocatedNode
 
 internal data class CounterNode(
     val name: String,
     val decrement: Boolean,
-    val line: Int,
-) : Node
+    override val line: Int,
+) : LocatedNode
