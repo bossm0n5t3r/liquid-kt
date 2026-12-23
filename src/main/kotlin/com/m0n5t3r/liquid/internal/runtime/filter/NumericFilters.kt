@@ -43,21 +43,27 @@ internal object NumericFilters {
         val dividend = left.toBigDecimal()
         val divisor = right.toBigDecimal()
         if (divisor.signum() == 0) {
-            val negativeZero =
-                right is BigDecimal &&
-                    when (operand) {
-                        is DecimalLiteralValue -> operand.negativeZero
-                        is Double -> operand.toRawBits() == Long.MIN_VALUE
-                        is Float -> operand.toRawBits() == Int.MIN_VALUE
-                        is String ->
-                            operand.trimStart { it in RUBY_STRIP_WHITESPACE }.startsWith('-')
-                        else -> false
-                    }
-            return dividend.signum().toDouble() / if (negativeZero) -0.0 else 0.0
+            val signedDivisor = if (isNegativeZero(operand, right)) -0.0 else 0.0
+            return dividend.signum().toDouble() / signedDivisor
+        }
+        if (dividend.signum() == 0) {
+            val negativeQuotient = isNegativeZero(input, left) != (divisor.signum() < 0)
+            return if (negativeQuotient) -0.0 else 0.0
         }
         // Liquid exposes decimal division results as floating-point values.
         return dividend.divide(divisor, MathContext.DECIMAL128).toDouble()
     }
+
+    private fun isNegativeZero(value: Any?, number: Number): Boolean =
+        number is BigDecimal &&
+            number.signum() == 0 &&
+            when (value) {
+                is DecimalLiteralValue -> value.negativeZero
+                is Double -> value.toRawBits() == Long.MIN_VALUE
+                is Float -> value.toRawBits() == Int.MIN_VALUE
+                is String -> value.trimStart { it in RUBY_STRIP_WHITESPACE }.startsWith('-')
+                else -> false
+            }
 
     fun modulo(left: Number, right: Number, line: Int): Number {
         if (left is BigInteger && right is BigInteger) {

@@ -280,6 +280,23 @@ class ArithmeticFilterTest {
     }
 
     @Test
+    fun `decimal division preserves the sign of a zero quotient`() {
+        val template =
+            LiquidTemplate.compile(
+                "{{ -0.0 | divided_by: 2 }}|{{ 0.0 | divided_by: -2 }}|" +
+                    "{{ -0.0 | divided_by: -2 }}|{{ 0 | divided_by: -2.0 }}|" +
+                    "{{ 0 | divided_by: -2 }}|{{ 0.0 | divided_by: 2 }}|" +
+                    "{{ host_double | divided_by: 2 }}|{{ host_float | divided_by: 2 }}|" +
+                    "{{ ' -0.0 ' | divided_by: 2 }}|{{ '-0' | divided_by: 2.0 }}"
+            )
+
+        assertEquals(
+            "-0.0|-0.0|0.0|-0.0|0|0.0|-0.0|-0.0|-0.0|0.0",
+            template.render(mapOf("host_double" to -0.0, "host_float" to -0.0f)),
+        )
+    }
+
+    @Test
     fun `binary arithmetic rejects missing and surplus arguments`() {
         for (filter in listOf("plus", "minus", "times", "divided_by", "modulo")) {
             for (arguments in listOf("", ": 2, 3")) {
